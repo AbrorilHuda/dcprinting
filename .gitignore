@@ -1,0 +1,24 @@
+# Binary hasil build & test Go
+*.exe
+*.dll
+*.test
+*.out
+
+# Database SQLite lokal, file WAL/SHM, dan backup
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+backup/
+
+# File sementara & log
+*.log
+*.tmp
+
+# Editor & sistem operasi Windows
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+ui_refrensi/
