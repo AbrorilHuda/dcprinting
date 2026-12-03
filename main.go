@@ -39,7 +39,7 @@ func main() {
 
 		w := new(app.Window)
 		w.Option(
-			app.Title("dcprinting — Kasir & Order Percetakan"),
+			app.Title("Kasir & Order Percetakan"),
 			app.Size(unit.Dp(1366), unit.Dp(768)),
 		)
 

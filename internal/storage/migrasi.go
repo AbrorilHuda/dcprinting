@@ -118,6 +118,13 @@ CREATE INDEX IF NOT EXISTS idx_riwayat_status_order ON riwayat_status(order_id);
 CREATE INDEX IF NOT EXISTS idx_tarif_produk ON tarif(produk_id);
 `,
 	},
+	{
+		versi: 2,
+		sql: `
+ALTER TABLE pembayaran ADD COLUMN uang_diterima INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pembayaran ADD COLUMN kembalian INTEGER NOT NULL DEFAULT 0;
+`,
+	},
 }
 
 func (db *DB) jalankanMigrasi() error {

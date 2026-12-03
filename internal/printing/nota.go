@@ -130,7 +130,14 @@ func tulisRingkasanBayarNota(doc *DokumenESCPOS, data DataCetak, lok *time.Locat
 			continue
 		}
 		label := fmt.Sprintf("BAYAR (%s):", p.Metode)
-		doc.TulisKiriKanan(label, core.FormatRupiah(p.Jumlah), false)
+		nominalTampil := p.Jumlah
+		if p.Metode == core.MetodeTunai && p.UangDiterima > p.Jumlah {
+			nominalTampil = p.UangDiterima
+		}
+		doc.TulisKiriKanan(label, core.FormatRupiah(nominalTampil), false)
+		if p.Kembalian > 0 {
+			doc.TulisKiriKanan("KEMBALIAN:", core.FormatRupiah(p.Kembalian), true)
+		}
 		if !p.Waktu.IsZero() {
 			doc.TulisBaris("  " + formatTanggalJam(p.Waktu, lok))
 		}
@@ -148,6 +155,13 @@ func tulisRingkasanBayarNota(doc *DokumenESCPOS, data DataCetak, lok *time.Locat
 }
 
 func tulisFooterNota(doc *DokumenESCPOS, data DataCetak, lok *time.Location) {
+	if data.Order.Status == core.StatusSelesai {
+		doc.GarisPutus()
+		doc.TulisTengah("TERIMA KASIH", true)
+		doc.TulisTengah("Pesanan telah diterima. Semoga memuaskan!", false)
+		return
+	}
+
 	if !data.Order.Deadline.IsZero() {
 		doc.GarisPutus()
 		doc.TulisTengah("DEADLINE ESTIMASI AMBIL:", true)

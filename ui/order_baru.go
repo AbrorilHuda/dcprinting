@@ -23,6 +23,11 @@ type itemDraft struct {
 	btnHapus widget.Clickable
 }
 
+type saranPelanggan struct {
+	pel  core.Pelanggan
+	klik widget.Clickable
+}
+
 type layarOrderBaru struct {
 	app *App
 
@@ -31,12 +36,15 @@ type layarOrderBaru struct {
 	// Data pelanggan & sumber
 	edNamaPelanggan widget.Editor
 	edNomorWA       widget.Editor
+	kataSaranLama   string
+	daftarSaran     []saranPelanggan
 	sumber          core.SumberOrder
 	btnSumberWA     widget.Clickable
 	btnSumberDatang widget.Clickable
 	btnSumberTelp   widget.Clickable
 
 	// Pemilihan produk & kalkulator item
+	listProduk   widget.List
 	daftarProduk []pilihanProduk
 	idxProduk    int
 	edDeskripsi  widget.Editor
@@ -46,17 +54,23 @@ type layarOrderBaru struct {
 	btnTambahIt  widget.Clickable
 	items        []itemDraft
 
-	// Deadline & catatan
-	edDeadlineTgl widget.Editor
-	edDeadlineJam widget.Editor
-	btnDl3Jam     widget.Clickable
-	btnDlBesok    widget.Clickable
-	edCatatan     widget.Editor
+	// Deadline, mode ditunggu & catatan
+	ditunggu        bool
+	btnModeAntrean  widget.Clickable
+	btnModeDitunggu widget.Clickable
+	edDeadlineTgl   widget.Editor
+	edDeadlineJam   widget.Editor
+	btnDl3Jam       widget.Clickable
+	btnDlBesok      widget.Clickable
+	edCatatan       widget.Editor
 
 	// Ringkasan kasir (kolom kanan)
 	edDiskon       widget.Editor
 	edAlasanDiskon widget.Editor
 	edDP           widget.Editor
+	btnUangPas     widget.Clickable
+	btnUang50rb    widget.Clickable
+	btnUang100rb   widget.Clickable
 	metodeBayar    core.MetodeBayar
 	btnMetodeTunai widget.Clickable
 	btnMetodeQRIS  widget.Clickable
@@ -72,6 +86,7 @@ func baruLayarOrderBaru(app *App) *layarOrderBaru {
 		metodeBayar: core.MetodeTunai,
 	}
 	l.scrollKiri.Axis = layout.Vertical
+	l.listProduk.Axis = layout.Horizontal
 	for _, ed := range []*widget.Editor{
 		&l.edNamaPelanggan, &l.edNomorWA, &l.edDeskripsi,
 		&l.edPanjangCm, &l.edLebarCm, &l.edQty,
@@ -96,6 +111,7 @@ func (l *layarOrderBaru) setBawaanForm() {
 	l.edAlasanDiskon.SetText("")
 	l.edDP.SetText("0")
 	l.items = nil
+	l.ditunggu = false
 	l.sumber = core.SumberWA
 	l.metodeBayar = core.MetodeTunai
 	l.setDeadline(time.Now().Add(3 * time.Hour))
@@ -205,10 +221,6 @@ func (l *layarOrderBaru) tambahItemDariForm() {
 
 func (l *layarOrderBaru) simpanOrder() {
 	nama := strings.TrimSpace(l.edNamaPelanggan.Text())
-	if nama == "" {
-		l.app.setError("Nama pelanggan wajib diisi")
-		return
-	}
 	if len(l.items) == 0 {
 		l.app.setError("Tambahkan minimal 1 item pesanan")
 		return
@@ -216,7 +228,7 @@ func (l *layarOrderBaru) simpanOrder() {
 
 	diskon := parseInt64Tenang(l.edDiskon.Text())
 	alasanDiskon := strings.TrimSpace(l.edAlasanDiskon.Text())
-	dp := parseInt64Tenang(l.edDP.Text())
+	uangBayar := parseInt64Tenang(l.edDP.Text())
 
 	daftarItem := make([]core.ItemOrder, len(l.items))
 	for i, d := range l.items {
@@ -228,33 +240,71 @@ func (l *layarOrderBaru) simpanOrder() {
 		return
 	}
 
-	deadline, err := parseDeadlineLokal(l.edDeadlineTgl.Text(), l.edDeadlineJam.Text())
-	if err != nil {
-		l.app.setError("Format deadline tidak valid (gunakan dd/mm/yyyy dan HH:MM)")
-		return
+	var deadline time.Time
+	if !l.ditunggu {
+		deadline, err = parseDeadlineLokal(l.edDeadlineTgl.Text(), l.edDeadlineJam.Text())
+		if err != nil {
+			l.app.setError("Format deadline tidak valid (gunakan dd/mm/yyyy dan HH:MM)")
+			return
+		}
 	}
 
-	// Simpan atau cari pelanggan.
-	pel := &core.Pelanggan{
-		Nama:    nama,
-		NomorWA: strings.TrimSpace(l.edNomorWA.Text()),
+	// Jika nama pelanggan dikosongkan, gunakan bawaan "Pelanggan Umum".
+	var pelangganID int64
+	namaTampil := nama
+	if namaTampil == "" {
+		namaTampil = "Pelanggan Umum"
+	} else {
+		pel := &core.Pelanggan{
+			Nama:    namaTampil,
+			NomorWA: strings.TrimSpace(l.edNomorWA.Text()),
+		}
+		if err := l.app.db.SimpanPelanggan(pel); err != nil {
+			l.app.setError("Gagal menyimpan pelanggan: " + err.Error())
+			return
+		}
+		pelangganID = pel.ID
 	}
-	if err := l.app.db.SimpanPelanggan(pel); err != nil {
-		l.app.setError("Gagal menyimpan pelanggan: " + err.Error())
-		return
+
+	// Hitung nominal masuk tagihan dan kembalian untuk pembayaran tunai.
+	jumlahDicatat := uangBayar
+	var kembalian int64
+	if uangBayar > total && total > 0 {
+		if l.metodeBayar == core.MetodeTunai {
+			k, errK := core.HitungKembalian(uangBayar, total)
+			if errK == nil {
+				kembalian = k
+			}
+			jumlahDicatat = total
+		} else {
+			jumlahDicatat = total
+		}
+	}
+
+	statusAwal := core.StatusDesain
+	hargaTerkunci := false
+	if l.ditunggu {
+		if jumlahDicatat >= total {
+			statusAwal = core.StatusSelesai
+			hargaTerkunci = true
+		} else {
+			statusAwal = core.StatusProduksi
+			hargaTerkunci = true
+		}
 	}
 
 	sekarang := time.Now().UTC()
 	ord := &core.Order{
-		PelangganID:   pel.ID,
-		NamaPelanggan: pel.Nama,
+		PelangganID:   pelangganID,
+		NamaPelanggan: namaTampil,
 		Sumber:        l.sumber,
-		Status:        core.StatusDesain,
+		Status:        statusAwal,
 		Deadline:      deadline,
 		Items:         daftarItem,
 		Diskon:        diskon,
 		AlasanDiskon:  alasanDiskon,
 		Total:         total,
+		HargaTerkunci: hargaTerkunci,
 		Catatan:       strings.TrimSpace(l.edCatatan.Text()),
 		DibuatPada:    sekarang,
 	}
@@ -266,30 +316,44 @@ func (l *layarOrderBaru) simpanOrder() {
 
 	// Susun dan buat folder desain otomatis (non-fatal jika folder sharing tidak tersedia).
 	ord.FolderPath = core.BuatPathFolderOrder(l.app.folderIndukDesain(), sekarang, ord.Nomor, ord.NamaPelanggan)
-	_ = l.app.db.PerbaruiOrder(ord)
+	if core.BolehEditLangsung(ord.Status) {
+		_ = l.app.db.PerbaruiOrder(ord)
+	}
 	pesanFolder := ""
-	if errFolder := buatFolderDesain(ord.FolderPath); errFolder != nil {
-		pesanFolder = " (catatan: folder desain belum dapat dibuat otomatis)"
+	if !l.ditunggu {
+		if errFolder := buatFolderDesain(ord.FolderPath); errFolder != nil {
+			pesanFolder = " (catatan: folder desain belum dapat dibuat otomatis)"
+		}
 	}
 
-	// Catat pembayaran DP awal bila > 0.
-	if dp > 0 {
+	// Catat pembayaran awal bila > 0.
+	if jumlahDicatat > 0 {
+		catBayar := "Pembayaran awal"
+		if jumlahDicatat >= total {
+			catBayar = "Pelunasan langsung"
+		}
 		bayar := &core.Pembayaran{
-			OrderID: ord.ID,
-			Jumlah:  dp,
-			Metode:  l.metodeBayar,
-			Waktu:   sekarang,
-			Catatan: "Pembayaran awal",
+			OrderID:      ord.ID,
+			Jumlah:       jumlahDicatat,
+			UangDiterima: uangBayar,
+			Kembalian:    kembalian,
+			Metode:       l.metodeBayar,
+			Waktu:        sekarang,
+			Catatan:      catBayar,
 		}
 		if err := l.app.db.TambahPembayaran(bayar); err != nil {
-			l.app.setError("Order tersimpan, tetapi gagal mencatat DP: " + err.Error())
+			l.app.setError("Order tersimpan, tetapi gagal mencatat pembayaran: " + err.Error())
 			return
 		}
 	}
 
 	l.setBawaanForm()
 	l.app.bukaDetailOrder(ord.ID)
-	l.app.setInfo(fmt.Sprintf("Order %s berhasil disimpan%s", ord.Nomor, pesanFolder))
+	if kembalian > 0 {
+		l.app.setInfo(fmt.Sprintf("Order %s tersimpan. Kembalian tunai: %s%s", ord.Nomor, core.FormatRupiah(kembalian), pesanFolder))
+	} else {
+		l.app.setInfo(fmt.Sprintf("Order %s berhasil disimpan%s", ord.Nomor, pesanFolder))
+	}
 }
 
 func (l *layarOrderBaru) tanganiKlik(gtx layout.Context) {
@@ -301,6 +365,34 @@ func (l *layarOrderBaru) tanganiKlik(gtx layout.Context) {
 	}
 	if l.btnSumberTelp.Clicked(gtx) {
 		l.sumber = core.SumberTelepon
+	}
+	namaKetik := strings.TrimSpace(l.edNamaPelanggan.Text())
+	if namaKetik != l.kataSaranLama {
+		l.kataSaranLama = namaKetik
+		l.daftarSaran = nil
+		if len(namaKetik) >= 2 {
+			if hasil, err := l.app.db.CariPelanggan(namaKetik); err == nil {
+				maks := len(hasil)
+				if maks > 4 {
+					maks = 4
+				}
+				for _, pel := range hasil[:maks] {
+					if strings.EqualFold(pel.Nama, namaKetik) {
+						continue
+					}
+					l.daftarSaran = append(l.daftarSaran, saranPelanggan{pel: pel})
+				}
+			}
+		}
+	}
+	for i := range l.daftarSaran {
+		if l.daftarSaran[i].klik.Clicked(gtx) {
+			l.edNamaPelanggan.SetText(l.daftarSaran[i].pel.Nama)
+			l.edNomorWA.SetText(l.daftarSaran[i].pel.NomorWA)
+			l.kataSaranLama = l.daftarSaran[i].pel.Nama
+			l.daftarSaran = nil
+			break
+		}
 	}
 	for i := range l.daftarProduk {
 		if l.daftarProduk[i].klik.Clicked(gtx) {
@@ -315,12 +407,35 @@ func (l *layarOrderBaru) tanganiKlik(gtx layout.Context) {
 			l.items = append(l.items[:i], l.items[i+1:]...)
 		}
 	}
+	if l.btnModeAntrean.Clicked(gtx) {
+		l.ditunggu = false
+	}
+	if l.btnModeDitunggu.Clicked(gtx) {
+		l.ditunggu = true
+	}
 	if l.btnDl3Jam.Clicked(gtx) {
 		l.setDeadline(time.Now().Add(3 * time.Hour))
 	}
 	if l.btnDlBesok.Clicked(gtx) {
 		besok := time.Now().Add(24 * time.Hour)
 		l.setDeadline(time.Date(besok.Year(), besok.Month(), besok.Day(), 10, 0, 0, 0, time.Local))
+	}
+	if l.btnUangPas.Clicked(gtx) {
+		var sub int64
+		for _, d := range l.items {
+			sub += d.item.Subtotal
+		}
+		tot := sub - parseInt64Tenang(l.edDiskon.Text())
+		if tot < 0 {
+			tot = 0
+		}
+		l.edDP.SetText(strconv.FormatInt(tot, 10))
+	}
+	if l.btnUang50rb.Clicked(gtx) {
+		l.edDP.SetText("50000")
+	}
+	if l.btnUang100rb.Clicked(gtx) {
+		l.edDP.SetText("100000")
 	}
 	if l.btnMetodeTunai.Clicked(gtx) {
 		l.metodeBayar = core.MetodeTunai
@@ -384,13 +499,36 @@ func (l *layarOrderBaru) layoutKartuPelanggan(gtx layout.Context) layout.Dimensi
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return InputBerlabel(gtx, t, "Nama Pelanggan / Instansi", &l.edNamaPelanggan, "Contoh: Budi Santoso")
+						return InputBerlabel(gtx, t, "Nama Pelanggan / Instansi (opsional)", &l.edNamaPelanggan, "Kosongkan untuk Pelanggan Umum")
 					}),
 					layout.Rigid(layout.Spacer{Width: t.JarakMD}.Layout),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return InputBerlabel(gtx, t, "Nomor WhatsApp", &l.edNomorWA, "Contoh: 0812-3456-7890")
 					}),
 				)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if len(l.daftarSaran) == 0 {
+					return layout.Dimensions{}
+				}
+				var tombolSaran []layout.FlexChild
+				tombolSaran = append(tombolSaran, layout.Rigid(Label(t, "Pilih pelanggan:", t.UkuranKecil, t.WarnaTeksRedup, false).Layout))
+				for i := range l.daftarSaran {
+					idx := i
+					teks := l.daftarSaran[idx].pel.Nama
+					if l.daftarSaran[idx].pel.NomorWA != "" {
+						teks += " (" + l.daftarSaran[idx].pel.NomorWA + ")"
+					}
+					tombolSaran = append(tombolSaran,
+						layout.Rigid(layout.Spacer{Width: t.JarakXS}.Layout),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return Tombol(gtx, t, &l.daftarSaran[idx].klik, teks, TombolSekunder)
+						}),
+					)
+				}
+				return layout.Inset{Top: t.JarakXS}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx, tombolSaran...)
+				})
 			}),
 			layout.Rigid(layout.Spacer{Height: t.JarakMD}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -423,17 +561,11 @@ func (l *layarOrderBaru) layoutKartuKalkulatorItem(gtx layout.Context) layout.Di
 			layout.Rigid(Label(t, "TAMBAH ITEM & KALKULATOR HARGA", t.UkuranKecil, t.WarnaPrimer, true).Layout),
 			layout.Rigid(layout.Spacer{Height: t.JarakSM}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				var tombolProduk []layout.FlexChild
-				for i := range l.daftarProduk {
-					idx := i
-					if i > 0 {
-						tombolProduk = append(tombolProduk, layout.Rigid(layout.Spacer{Width: t.JarakSM}.Layout))
-					}
-					tombolProduk = append(tombolProduk, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return Tombol(gtx, t, &l.daftarProduk[idx].klik, l.daftarProduk[idx].produk.Nama, pilihVarian(l.idxProduk == idx))
-					}))
-				}
-				return layout.Flex{Axis: layout.Horizontal}.Layout(gtx, tombolProduk...)
+				return l.listProduk.Layout(gtx, len(l.daftarProduk), func(gtx layout.Context, i int) layout.Dimensions {
+					return layout.Inset{Right: t.JarakSM}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return Tombol(gtx, t, &l.daftarProduk[i].klik, l.daftarProduk[i].produk.Nama, pilihVarian(l.idxProduk == i))
+					})
+				})
 			}),
 			layout.Rigid(layout.Spacer{Height: t.JarakMD}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -473,8 +605,65 @@ func (l *layarOrderBaru) layoutKartuKalkulatorItem(gtx layout.Context) layout.Di
 				)
 				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.End}.Layout(gtx, baris...)
 			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				teksPratinjau := l.pratinjauHargaItem()
+				if teksPratinjau == "" {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Top: t.JarakSM}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return KotakBerbingkai(gtx, t.WarnaInfoLatar, t.WarnaInfoGaris, t.RadiusBadge, func(gtx layout.Context) layout.Dimensions {
+						return layout.Inset{Top: t.JarakXS, Bottom: t.JarakXS, Left: t.JarakSM, Right: t.JarakSM}.Layout(gtx,
+							Label(t, teksPratinjau, t.UkuranKecil, t.WarnaPrimer, true).Layout,
+						)
+					})
+				})
+			}),
 		)
 	})
+}
+
+func (l *layarOrderBaru) pratinjauHargaItem() string {
+	p := l.produkAktif()
+	if p == nil {
+		return ""
+	}
+	qty, err := strconv.Atoi(strings.TrimSpace(l.edQty.Text()))
+	if err != nil || qty <= 0 {
+		return "Masukkan Qty > 0 untuk melihat perkiraan harga"
+	}
+
+	switch p.produk.ModelHarga {
+	case core.ModelSatuanBertingkat:
+		satuan, sub, err := core.HitungHargaBertingkat(qty, p.tarif)
+		if err != nil {
+			return "Tarif belum cocok: " + err.Error()
+		}
+		return fmt.Sprintf("Perkiraan otomatis: %d %s × %s = %s", qty, p.produk.Satuan, core.FormatRupiah(satuan), core.FormatRupiah(sub))
+	case core.ModelPerLuas:
+		pCm, errP := strconv.Atoi(strings.TrimSpace(l.edPanjangCm.Text()))
+		lCm, errL := strconv.Atoi(strings.TrimSpace(l.edLebarCm.Text()))
+		if errP != nil || errL != nil || pCm <= 0 || lCm <= 0 || len(p.tarif) == 0 {
+			return "Isi Panjang & Lebar (cm) untuk hitung otomatis per m²"
+		}
+		satuan, err := core.HitungHargaPerMeter(pCm, lCm, p.tarif[0].HargaPerM2, p.tarif[0].MinimalCharge)
+		if err != nil {
+			return err.Error()
+		}
+		sub, err := core.HitungSubtotalItem(satuan, qty, 0, "")
+		if err != nil {
+			return err.Error()
+		}
+		return fmt.Sprintf("Perkiraan otomatis: %d×%d cm (%s/lbr) × %d = %s", pCm, lCm, core.FormatRupiah(satuan), qty, core.FormatRupiah(sub))
+	default:
+		if len(p.tarif) == 0 {
+			return ""
+		}
+		sub, err := core.HitungHargaPaketAtauJasa(qty, p.tarif[0].HargaSatuan)
+		if err != nil {
+			return err.Error()
+		}
+		return fmt.Sprintf("Perkiraan otomatis: %d %s × %s = %s", qty, p.produk.Satuan, core.FormatRupiah(p.tarif[0].HargaSatuan), core.FormatRupiah(sub))
+	}
 }
 
 func (l *layarOrderBaru) layoutKartuDaftarItem(gtx layout.Context) layout.Dimensions {
@@ -525,10 +714,27 @@ func (l *layarOrderBaru) layoutKartuDaftarItem(gtx layout.Context) layout.Dimens
 func (l *layarOrderBaru) layoutKartuDeadlineCatatan(gtx layout.Context) layout.Dimensions {
 	t := l.app.tema
 	return Kartu(gtx, t, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(Label(t, "DEADLINE & CATATAN WORKSHOP", t.UkuranKecil, t.WarnaPrimer, true).Layout),
+		anak := []layout.FlexChild{
+			layout.Rigid(Label(t, "MODE PENGERJAAN, DEADLINE & CATATAN", t.UkuranKecil, t.WarnaPrimer, true).Layout),
 			layout.Rigid(layout.Spacer{Height: t.JarakSM}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return Tombol(gtx, t, &l.btnModeAntrean, "Antrean / Pakai Deadline", pilihVarian(!l.ditunggu))
+					}),
+					layout.Rigid(layout.Spacer{Width: t.JarakSM}.Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return Tombol(gtx, t, &l.btnModeDitunggu, "Ditunggu / Langsung Selesai", pilihVarian(l.ditunggu))
+					}),
+				)
+			}),
+			layout.Rigid(layout.Spacer{Height: t.JarakMD}.Layout),
+		}
+
+		if l.ditunggu {
+			anak = append(anak, layout.Rigid(Label(t, "Order ditunggu pelanggan: tanpa deadline ambil. Jika dibayar lunas, langsung berstatus Selesai.", t.UkuranKecil, t.WarnaHijau, true).Layout))
+		} else {
+			anak = append(anak, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.End}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return BatasLebar(gtx, 130, func(gtx layout.Context) layout.Dimensions {
@@ -550,12 +756,17 @@ func (l *layarOrderBaru) layoutKartuDeadlineCatatan(gtx layout.Context) layout.D
 						return Tombol(gtx, t, &l.btnDlBesok, "Besok 10:00", TombolSekunder)
 					}),
 				)
-			}),
+			}))
+		}
+
+		anak = append(anak,
 			layout.Rigid(layout.Spacer{Height: t.JarakMD}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return InputBerlabel(gtx, t, "Catatan Khusus Operator / Finishing", &l.edCatatan, "Catatan cetak atau pengambilan...")
 			}),
 		)
+
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, anak...)
 	})
 }
 
@@ -571,10 +782,14 @@ func (l *layarOrderBaru) layoutRingkasanKasir(gtx layout.Context) layout.Dimensi
 	if total < 0 {
 		total = 0
 	}
-	dp := parseInt64Tenang(l.edDP.Text())
-	sisa := total - dp
+	uangBayar := parseInt64Tenang(l.edDP.Text())
+	sisa := total - uangBayar
 	if sisa < 0 {
 		sisa = 0
+	}
+	var kembalian int64
+	if l.metodeBayar == core.MetodeTunai && uangBayar > total && total > 0 {
+		kembalian, _ = core.HitungKembalian(uangBayar, total)
 	}
 
 	return Kartu(gtx, t, func(gtx layout.Context) layout.Dimensions {
@@ -599,7 +814,23 @@ func (l *layarOrderBaru) layoutRingkasanKasir(gtx layout.Context) layout.Dimensi
 			layout.Rigid(Label(t, core.FormatRupiah(total), t.UkuranJudulBesar, t.WarnaPrimer, true).Layout),
 			layout.Rigid(layout.Spacer{Height: t.JarakMD}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return InputBerlabel(gtx, t, "DP / Bayar Sekarang (Rp)", &l.edDP, "0")
+				return InputBerlabel(gtx, t, "Uang Bayar / DP (Rp)", &l.edDP, "0")
+			}),
+			layout.Rigid(layout.Spacer{Height: t.JarakXS}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return Tombol(gtx, t, &l.btnUangPas, "Uang Pas", TombolSekunder)
+					}),
+					layout.Rigid(layout.Spacer{Width: t.JarakXS}.Layout),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return Tombol(gtx, t, &l.btnUang50rb, "50rb", TombolSekunder)
+					}),
+					layout.Rigid(layout.Spacer{Width: t.JarakXS}.Layout),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return Tombol(gtx, t, &l.btnUang100rb, "100rb", TombolSekunder)
+					}),
+				)
 			}),
 			layout.Rigid(layout.Spacer{Height: t.JarakSM}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -619,6 +850,20 @@ func (l *layarOrderBaru) layoutRingkasanKasir(gtx layout.Context) layout.Dimensi
 			}),
 			layout.Rigid(layout.Spacer{Height: t.JarakMD}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if kembalian > 0 {
+					return KotakBerbingkai(gtx, t.WarnaSuksesLatar, t.WarnaSuksesGaris, t.RadiusKartu, func(gtx layout.Context) layout.Dimensions {
+						return layout.Inset{Top: t.JarakSM, Bottom: t.JarakSM, Left: t.JarakMD, Right: t.JarakMD}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return barisNilai(gtx, t, "Kembalian Tunai", core.FormatRupiah(kembalian))
+						})
+					})
+				}
+				if sisa == 0 && total > 0 {
+					return KotakBerbingkai(gtx, t.WarnaSuksesLatar, t.WarnaSuksesGaris, t.RadiusKartu, func(gtx layout.Context) layout.Dimensions {
+						return layout.Inset{Top: t.JarakSM, Bottom: t.JarakSM, Left: t.JarakMD, Right: t.JarakMD}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return barisNilai(gtx, t, "Status Pembayaran", "LUNAS")
+						})
+					})
+				}
 				return KotakBerbingkai(gtx, t.WarnaPeringatanBg, t.WarnaPeringatanGrs, t.RadiusKartu, func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Top: t.JarakSM, Bottom: t.JarakSM, Left: t.JarakMD, Right: t.JarakMD}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return barisNilai(gtx, t, "Sisa Tagihan", core.FormatRupiah(sisa))

@@ -42,8 +42,9 @@ type App struct {
 	btnMenuPengaturan widget.Clickable
 
 	// Pesan status singkat di bagian atas layar
-	pesanStatus string
-	pesanError  bool
+	pesanStatus   string
+	pesanError    bool
+	btnTutupPesan widget.Clickable
 
 	// State tiap layar
 	antrean    *layarAntrean
@@ -238,6 +239,9 @@ func (a *App) layoutSidebar(gtx layout.Context) layout.Dimensions {
 }
 
 func (a *App) layoutKonten(gtx layout.Context) layout.Dimensions {
+	if a.btnTutupPesan.Clicked(gtx) {
+		a.pesanStatus = ""
+	}
 	return layout.Inset{
 		Top: a.tema.JarakLG, Bottom: a.tema.JarakLG,
 		Left: a.tema.JarakLG, Right: a.tema.JarakLG,
@@ -248,7 +252,7 @@ func (a *App) layoutKonten(gtx layout.Context) layout.Dimensions {
 					return layout.Dimensions{}
 				}
 				return layout.Inset{Bottom: a.tema.JarakMD}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return Pemberitahuan(gtx, a.tema, a.pesanStatus, a.pesanError)
+					return Pemberitahuan(gtx, a.tema, a.pesanStatus, a.pesanError, &a.btnTutupPesan)
 				})
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {

@@ -103,6 +103,19 @@ func TestStorageProdukDanTarif(t *testing.T) {
 	if err != nil || sub != 15000 {
 		t.Errorf("HitungHargaBertingkat(20) = (%d, %v), ingin (15000, nil)", sub, err)
 	}
+
+	// Uji GantiTarifProduk (misal ubah tarif bertingkat).
+	err = db.GantiTarifProduk(prod.ID, []core.Tarif{
+		{QtyMin: 1, QtyMax: 50, HargaSatuan: 500},
+		{QtyMin: 51, QtyMax: 0, HargaSatuan: 300},
+	})
+	if err != nil {
+		t.Fatalf("GantiTarifProduk: %v", err)
+	}
+	tarifBaru, err := db.DaftarTarifProduk(prod.ID)
+	if err != nil || len(tarifBaru) != 2 || tarifBaru[0].HargaSatuan != 500 || tarifBaru[1].HargaSatuan != 300 {
+		t.Errorf("tarif baru tidak sesuai: %+v, err=%v", tarifBaru, err)
+	}
 }
 
 func TestStorageAlurOrderStatusDanPembayaran(t *testing.T) {

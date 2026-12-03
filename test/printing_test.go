@@ -119,6 +119,50 @@ func TestBuatNota58mmDanSalinan(t *testing.T) {
 	}
 }
 
+func TestBuatNotaLangsungSelesaiDanKembalian(t *testing.T) {
+	wib := time.FixedZone("WIB", 7*3600)
+	data := printing.DataCetak{
+		Toko: printing.InfoToko{Nama: "DC Printing"},
+		Order: core.Order{
+			Nomor:         "ORD-0020",
+			NamaPelanggan: "Pelanggan Umum",
+			Status:        core.StatusSelesai,
+			Total:         25000,
+			DibuatPada:    time.Date(2026, 12, 3, 4, 0, 0, 0, time.UTC),
+			Items: []core.ItemOrder{
+				{NamaProduk: "Banner Flexi 280gr", PanjangCm: 100, LebarCm: 100, Qty: 1, HargaSatuan: 25000, Subtotal: 25000},
+			},
+		},
+		Pembayaran: []core.Pembayaran{
+			{
+				Jumlah:       25000,
+				UangDiterima: 50000,
+				Kembalian:    25000,
+				Metode:       core.MetodeTunai,
+				Waktu:        time.Date(2026, 12, 3, 4, 0, 0, 0, time.UTC),
+			},
+		},
+		LebarKertas: printing.LebarKertas58mm,
+		LokasiWaktu: wib,
+	}
+
+	doc, err := printing.BuatNota(data)
+	if err != nil {
+		t.Fatalf("BuatNota langsung selesai: %v", err)
+	}
+	teks := doc.Teks()
+	for _, wajib := range []string{"Pelanggan Umum", "BAYAR (Tunai):", "Rp50.000", "KEMBALIAN:", "Rp25.000", "STATUS: LUNAS", "Pesanan telah diterima"} {
+		if !strings.Contains(teks, wajib) {
+			t.Errorf("nota langsung selesai tidak memuat %q\n--- TEKS ---\n%s", wajib, teks)
+		}
+	}
+	for _, larang := range []string{"DEADLINE ESTIMASI AMBIL", "syarat pengambilan"} {
+		if strings.Contains(teks, larang) {
+			t.Errorf("nota order selesai tidak boleh memuat %q\n--- TEKS ---\n%s", larang, teks)
+		}
+	}
+}
+
 func TestBuatSPKTanpaHargaDanDeadlineBesar(t *testing.T) {
 	data := contohDataCetak()
 	doc, err := printing.BuatSPK(data)

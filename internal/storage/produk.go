@@ -149,3 +149,42 @@ func (db *DB) DaftarTarifProduk(produkID int64) ([]core.Tarif, error) {
 	}
 	return hasil, nil
 }
+
+// GantiTarifProduk mengganti seluruh daftar tarif milik satu produk dalam satu transaksi
+// agar perubahan rentang bertingkat atau model harga tidak menyisakan tarif lama.
+func (db *DB) GantiTarifProduk(produkID int64, daftar []core.Tarif) error {
+	if produkID <= 0 {
+		return fmt.Errorf("ganti tarif produk: produk_id wajib diisi")
+	}
+
+	tx, err := db.sql.Begin()
+	if err != nil {
+		return fmt.Errorf("mulai transaksi ganti tarif produk %d: %w", produkID, err)
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+
+	if _, err = tx.Exec("DELETE FROM tarif WHERE produk_id = ?", produkID); err != nil {
+		return fmt.Errorf("hapus tarif lama produk %d: %w", produkID, err)
+	}
+
+	for i := range daftar {
+		t := daftar[i]
+		_, err = tx.Exec(
+			`INSERT INTO tarif (produk_id, qty_min, qty_max, harga_satuan, harga_per_m2, minimal_charge, berlaku_mulai)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			produkID, t.QtyMin, t.QtyMax, t.HargaSatuan, t.HargaPerM2, t.MinimalCharge, formatWaktuUTC(t.BerlakuMulai),
+		)
+		if err != nil {
+			return fmt.Errorf("simpan tarif baru ke-%d produk %d: %w", i+1, produkID, err)
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("commit ganti tarif produk %d: %w", produkID, err)
+	}
+	return nil
+}

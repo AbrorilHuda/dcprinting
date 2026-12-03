@@ -6,6 +6,7 @@ import (
 	"image/color"
 
 	"gioui.org/font"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
@@ -27,6 +28,12 @@ const (
 // KotakBerbingkai menggambar permukaan datar dengan warna latar, sudut membulat,
 // dan garis tepi 1px tanpa bayangan (sesuai gaya utilitarian di DESIGN.md).
 func KotakBerbingkai(gtx layout.Context, latar, garis color.NRGBA, radius unit.Dp, isi layout.Widget) layout.Dimensions {
+	return KotakBerbingkaiTebal(gtx, latar, garis, unit.Dp(1), radius, isi)
+}
+
+// KotakBerbingkaiTebal menggambar kotak berbingkai dengan ketebalan garis yang bisa diatur
+// (misalnya 2dp untuk fokus input).
+func KotakBerbingkaiTebal(gtx layout.Context, latar, garis color.NRGBA, tebalGaris, radius unit.Dp, isi layout.Widget) layout.Dimensions {
 	return layout.Background{}.Layout(gtx,
 		func(gtx layout.Context) layout.Dimensions {
 			r := gtx.Dp(radius)
@@ -36,7 +43,7 @@ func KotakBerbingkai(gtx layout.Context, latar, garis color.NRGBA, radius unit.D
 			if garis.A > 0 {
 				paint.FillShape(gtx.Ops, garis, clip.Stroke{
 					Path:  rr.Path(gtx.Ops),
-					Width: float32(gtx.Dp(unit.Dp(1))),
+					Width: float32(gtx.Dp(tebalGaris)),
 				}.Op())
 			}
 			return layout.Dimensions{Size: gtx.Constraints.Min}
@@ -99,26 +106,52 @@ func Badge(gtx layout.Context, tema *Tema, teks string, gaya GayaBadge) layout.D
 	})
 }
 
-// Tombol merender tombol datar 6px sesuai varian (Primer, Sekunder, Hijau, Bahaya).
+// Tombol merender tombol datar 6px sesuai varian dengan umpan balik hover, tekan,
+// dan kursor tangan agar interaksi terasa langsung dan jelas.
 func Tombol(gtx layout.Context, tema *Tema, clk *widget.Clickable, teks string, varian VarianTombol) layout.Dimensions {
 	latar := tema.WarnaPrimer
 	teksWarna := tema.WarnaPrimerTeks
 	garis := color.NRGBA{}
 
+	hover := clk.Hovered()
+	tekan := clk.Pressed()
+
 	switch varian {
+	case TombolPrimer:
+		if tekan {
+			latar = tema.WarnaPrimerTekan
+		} else if hover {
+			latar = tema.WarnaPrimerHover
+		}
 	case TombolSekunder:
 		latar = tema.WarnaKartu
 		teksWarna = tema.WarnaTeks
 		garis = tema.WarnaGarisInput
+		if tekan {
+			latar = tema.WarnaGaris
+			garis = tema.WarnaPrimer
+		} else if hover {
+			latar = tema.WarnaKartuHover
+			garis = tema.WarnaTeksRedup
+		}
 	case TombolHijau:
 		latar = tema.WarnaHijau
-		teksWarna = tema.WarnaPrimerTeks
+		if tekan {
+			latar = tema.WarnaHijauTekan
+		} else if hover {
+			latar = tema.WarnaHijauHover
+		}
 	case TombolBahaya:
 		latar = tema.WarnaBahaya
-		teksWarna = tema.WarnaPrimerTeks
+		if tekan {
+			latar = tema.WarnaBahayaTekan
+		} else if hover {
+			latar = tema.WarnaBahayaHover
+		}
 	}
 
 	return clk.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		pointer.CursorPointer.Add(gtx.Ops)
 		return KotakBerbingkai(gtx, latar, garis, tema.RadiusKartu, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{
 				Top: unit.Dp(7), Bottom: unit.Dp(7),
@@ -130,14 +163,16 @@ func Tombol(gtx layout.Context, tema *Tema, clk *widget.Clickable, teks string, 
 	})
 }
 
-// InputKotak merender kotak input teks berbingkai 1px dengan fokus jelas.
+// InputKotak merender kotak input teks berbingkai 1px dengan fokus 2px biru jelas.
 func InputKotak(gtx layout.Context, tema *Tema, ed *widget.Editor, petunjuk string) layout.Dimensions {
 	garis := tema.WarnaGarisInput
+	tebal := unit.Dp(1)
 	if gtx.Focused(ed) {
 		garis = tema.WarnaPrimer
+		tebal = unit.Dp(2)
 	}
 
-	return KotakBerbingkai(gtx, tema.WarnaKartu, garis, tema.RadiusKartu, func(gtx layout.Context) layout.Dimensions {
+	return KotakBerbingkaiTebal(gtx, tema.WarnaKartu, garis, tebal, tema.RadiusKartu, func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{
 			Top: unit.Dp(7), Bottom: unit.Dp(7),
 			Left: unit.Dp(10), Right: unit.Dp(10),
@@ -165,16 +200,20 @@ func InputBerlabel(gtx layout.Context, tema *Tema, label string, ed *widget.Edit
 	)
 }
 
-// SidebarItem merender satu tombol navigasi pada sidebar kiri.
+// SidebarItem merender satu tombol navigasi pada sidebar kiri dengan hover & indikator aktif.
 func SidebarItem(gtx layout.Context, tema *Tema, clk *widget.Clickable, teks string, aktif bool, badgeAngka int) layout.Dimensions {
 	latar := color.NRGBA{}
 	teksWarna := tema.WarnaTeksSekunder
 	if aktif {
 		latar = tema.WarnaSidebarAktif
 		teksWarna = tema.WarnaPrimer
+	} else if clk.Hovered() {
+		latar = tema.WarnaKartuHover
+		teksWarna = tema.WarnaTeks
 	}
 
 	return clk.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		pointer.CursorPointer.Add(gtx.Ops)
 		return KotakBerbingkai(gtx, latar, color.NRGBA{}, tema.RadiusKartu, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{
 				Top: unit.Dp(9), Bottom: unit.Dp(9),
@@ -208,25 +247,42 @@ func Kartu(gtx layout.Context, tema *Tema, isi layout.Widget) layout.Dimensions 
 	})
 }
 
-// Pemberitahuan merender pita info/error ringkas di bagian atas layar.
-func Pemberitahuan(gtx layout.Context, tema *Tema, teks string, adalahError bool) layout.Dimensions {
+// Pemberitahuan merender pita info/error ringkas dengan tombol tutup.
+func Pemberitahuan(gtx layout.Context, tema *Tema, teks string, adalahError bool, btnTutup *widget.Clickable) layout.Dimensions {
 	if teks == "" {
 		return layout.Dimensions{}
 	}
 	latar := tema.WarnaSuksesLatar
 	garis := tema.WarnaSuksesGaris
 	warnaTeks := tema.WarnaHijau
+	awalan := "[OK] "
 	if adalahError {
 		latar = tema.WarnaBahayaLatar
 		garis = tema.WarnaBahayaGaris
 		warnaTeks = tema.WarnaBahaya
+		awalan = "[PERHATIAN] "
 	}
 
 	return KotakBerbingkai(gtx, latar, garis, tema.RadiusKartu, func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{
 			Top: unit.Dp(8), Bottom: unit.Dp(8),
-			Left: unit.Dp(12), Right: unit.Dp(12),
-		}.Layout(gtx, Label(tema, teks, tema.UkuranBody, warnaTeks, true).Layout)
+			Left: unit.Dp(12), Right: unit.Dp(10),
+		}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Flexed(1, Label(tema, awalan+teks, tema.UkuranBody, warnaTeks, true).Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if btnTutup == nil {
+						return layout.Dimensions{}
+					}
+					return btnTutup.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						pointer.CursorPointer.Add(gtx.Ops)
+						return layout.Inset{Left: tema.JarakMD, Right: tema.JarakXS}.Layout(gtx,
+							Label(tema, "Tutup ×", tema.UkuranKecil, warnaTeks, true).Layout,
+						)
+					})
+				}),
+			)
+		})
 	})
 }
 

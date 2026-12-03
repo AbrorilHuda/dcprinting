@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"strings"
 
 	"gioui.org/layout"
@@ -115,79 +114,6 @@ func (l *layarPelanggan) Layout(gtx layout.Context) layout.Dimensions {
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return GarisHorizontal(gtx, t) }),
 					)
-				})
-			})
-		}),
-	)
-}
-
-type produkDenganTarif struct {
-	produk core.Produk
-	tarif  []core.Tarif
-}
-
-type layarProduk struct {
-	app    *App
-	daftar []produkDenganTarif
-	list   widget.List
-}
-
-func baruLayarProduk(app *App) *layarProduk {
-	l := &layarProduk{app: app}
-	l.list.Axis = layout.Vertical
-	return l
-}
-
-func (l *layarProduk) muatUlang() {
-	produk, err := l.app.db.DaftarProduk(false)
-	if err != nil {
-		l.app.setError("Gagal memuat daftar produk: " + err.Error())
-		return
-	}
-	l.daftar = make([]produkDenganTarif, 0, len(produk))
-	for _, p := range produk {
-		tr, _ := l.app.db.DaftarTarifProduk(p.ID)
-		l.daftar = append(l.daftar, produkDenganTarif{produk: p, tarif: tr})
-	}
-}
-
-func (l *layarProduk) Layout(gtx layout.Context) layout.Dimensions {
-	t := l.app.tema
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Bottom: t.JarakMD}.Layout(gtx,
-				Label(t, "Produk & Daftar Tarif", t.UkuranJudulBesar, t.WarnaTeks, true).Layout,
-			)
-		}),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return l.list.Layout(gtx, len(l.daftar), func(gtx layout.Context, i int) layout.Dimensions {
-				item := l.daftar[i]
-				return layout.Inset{Bottom: t.JarakSM}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return Kartu(gtx, t, func(gtx layout.Context) layout.Dimensions {
-						anak := []layout.FlexChild{
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return barisNilai(gtx, t, item.produk.Nama+" ("+item.produk.Kategori+")", string(item.produk.ModelHarga))
-							}),
-							layout.Rigid(layout.Spacer{Height: t.JarakXS}.Layout),
-						}
-						for _, tr := range item.tarif {
-							var ringkas string
-							switch item.produk.ModelHarga {
-							case core.ModelPerLuas:
-								ringkas = fmt.Sprintf("Tarif: %s/m² (minimal %s)", core.FormatRupiah(tr.HargaPerM2), core.FormatRupiah(tr.MinimalCharge))
-							case core.ModelSatuanBertingkat:
-								rentang := fmt.Sprintf("%d-%d %s", tr.QtyMin, tr.QtyMax, item.produk.Satuan)
-								if tr.QtyMax == 0 {
-									rentang = fmt.Sprintf("%d+ %s", tr.QtyMin, item.produk.Satuan)
-								}
-								ringkas = fmt.Sprintf("Rentang %s: %s/%s", rentang, core.FormatRupiah(tr.HargaSatuan), item.produk.Satuan)
-							default:
-								ringkas = fmt.Sprintf("Tarif tetap: %s/%s", core.FormatRupiah(tr.HargaSatuan), item.produk.Satuan)
-							}
-							anak = append(anak, layout.Rigid(Label(t, "• "+ringkas, t.UkuranKecil, t.WarnaTeksSekunder, false).Layout))
-						}
-						return layout.Flex{Axis: layout.Vertical}.Layout(gtx, anak...)
-					})
 				})
 			})
 		}),

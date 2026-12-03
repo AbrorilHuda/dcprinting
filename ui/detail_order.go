@@ -2,10 +2,12 @@ package ui
 
 import (
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"time"
 
+	"gioui.org/io/clipboard"
 	"gioui.org/layout"
 	"gioui.org/widget"
 
@@ -25,13 +27,15 @@ type layarDetailOrder struct {
 	scrollKanan widget.List
 
 	// Navigasi & aksi folder/WA/cetak
-	btnKembali    widget.Clickable
-	btnBukaFolder widget.Clickable
-	btnWAACC      widget.Clickable
-	btnWASiap     widget.Clickable
-	btnWABayar    widget.Clickable
-	btnCetakNota  widget.Clickable
-	btnCetakSPK   widget.Clickable
+	btnKembali      widget.Clickable
+	btnBukaFolder   widget.Clickable
+	btnSalinPath    widget.Clickable
+	btnWAACC        widget.Clickable
+	btnWASiap       widget.Clickable
+	btnWABayar      widget.Clickable
+	btnCetakNota    widget.Clickable
+	btnCetakSPK     widget.Clickable
+	btnTutupPreview widget.Clickable
 
 	// Aksi perpindahan status
 	edNamaACC     widget.Editor
@@ -133,11 +137,13 @@ func (l *layarDetailOrder) tambahPembayaran() {
 	}
 
 	p := &core.Pembayaran{
-		OrderID: l.order.ID,
-		Jumlah:  jumlahDicatat,
-		Metode:  l.metodeBayar,
-		Waktu:   time.Now().UTC(),
-		Catatan: strings.TrimSpace(l.edBayarCatatan.Text()),
+		OrderID:      l.order.ID,
+		Jumlah:       jumlahDicatat,
+		UangDiterima: nominal,
+		Kembalian:    kembalian,
+		Metode:       l.metodeBayar,
+		Waktu:        time.Now().UTC(),
+		Catatan:      strings.TrimSpace(l.edBayarCatatan.Text()),
 	}
 	if err := l.app.db.TambahPembayaran(p); err != nil {
 		l.app.setError("Gagal menyimpan pembayaran: " + err.Error())
@@ -242,7 +248,23 @@ func (l *layarDetailOrder) tanganiKlik(gtx layout.Context) {
 	if l.btnBukaFolder.Clicked(gtx) {
 		if err := bukaFolderWindows(l.order.FolderPath); err != nil {
 			l.app.setError(err.Error())
+		} else {
+			l.app.setInfo("Membuka Windows Explorer: " + l.order.FolderPath)
 		}
+	}
+	if l.btnSalinPath.Clicked(gtx) {
+		if strings.TrimSpace(l.order.FolderPath) == "" {
+			l.app.setError("Path folder desain belum tersedia")
+		} else {
+			gtx.Execute(clipboard.WriteCmd{
+				Type: "application/text",
+				Data: io.NopCloser(strings.NewReader(l.order.FolderPath)),
+			})
+			l.app.setInfo("Path folder disalin ke clipboard")
+		}
+	}
+	if l.btnTutupPreview.Clicked(gtx) {
+		l.pratinjauCetak = ""
 	}
 	if l.btnWAACC.Clicked(gtx) {
 		l.kirimWA(core.PesanACC)
@@ -297,7 +319,10 @@ func (l *layarDetailOrder) Layout(gtx layout.Context) layout.Dimensions {
 
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Bottom: t.JarakMD}.Layout(gtx, l.layoutHeader)
+			return layout.Inset{Bottom: t.JarakSM}.Layout(gtx, l.layoutHeader)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Bottom: t.JarakMD}.Layout(gtx, l.layoutStepperStatus)
 		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
@@ -343,6 +368,54 @@ func (l *layarDetailOrder) layoutHeader(gtx layout.Context) layout.Dimensions {
 	)
 }
 
+func (l *layarDetailOrder) layoutStepperStatus(gtx layout.Context) layout.Dimensions {
+	t := l.app.tema
+	tahap := []core.StatusOrder{
+		core.StatusDesain,
+		core.StatusMenungguACC,
+		core.StatusProduksi,
+		core.StatusSiapDiambil,
+		core.StatusSelesai,
+	}
+
+	idxAktif := -1
+	for i, s := range tahap {
+		if s == l.order.Status {
+			idxAktif = i
+			break
+		}
+	}
+
+	return Kartu(gtx, t, func(gtx layout.Context) layout.Dimensions {
+		var anak []layout.FlexChild
+		for i, s := range tahap {
+			if i > 0 {
+				anak = append(anak, layout.Rigid(Label(t, "  ->  ", t.UkuranKecil, t.WarnaGarisInput, true).Layout))
+			}
+			gaya := GayaBadge{Teks: t.WarnaTeksRedup, Latar: t.WarnaPanel, Garis: t.WarnaGaris}
+			label := fmt.Sprintf("%d. %s", i+1, s)
+			if i == idxAktif {
+				gaya = t.GayaStatus(s)
+			} else if idxAktif >= 0 && i < idxAktif {
+				gaya = t.GayaLunas()
+				label = fmt.Sprintf("✓ %s", s)
+			}
+			anak = append(anak, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return Badge(gtx, t, label, gaya)
+			}))
+		}
+		if l.order.Status == core.StatusBatal {
+			anak = append(anak,
+				layout.Rigid(layout.Spacer{Width: t.JarakMD}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return Badge(gtx, t, "DIBATALKAN: "+l.order.AlasanBatal, t.GayaStatus(core.StatusBatal))
+				}),
+			)
+		}
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, anak...)
+	})
+}
+
 func (l *layarDetailOrder) layoutKolomKiri(gtx layout.Context) layout.Dimensions {
 	t := l.app.tema
 	bagian := []layout.Widget{
@@ -384,6 +457,10 @@ func (l *layarDetailOrder) layoutKartuInfoDanFolder(gtx layout.Context) layout.D
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return Tombol(gtx, t, &l.btnBukaFolder, "Buka Folder", TombolSekunder)
+					}),
+					layout.Rigid(layout.Spacer{Width: t.JarakXS}.Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return Tombol(gtx, t, &l.btnSalinPath, "Salin Path", TombolSekunder)
 					}),
 					layout.Rigid(layout.Spacer{Width: t.JarakSM}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -539,9 +616,23 @@ func (l *layarDetailOrder) layoutKartuPratinjauCetak(gtx layout.Context) layout.
 	t := l.app.tema
 	return Kartu(gtx, t, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(Label(t, "PRATINJAU CETAK THERMAL", t.UkuranKecil, t.WarnaPrimer, true).Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(Label(t, "PRATINJAU CETAK THERMAL", t.UkuranKecil, t.WarnaPrimer, true).Layout),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{} }),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return Tombol(gtx, t, &l.btnTutupPreview, "Tutup Pratinjau", TombolSekunder)
+					}),
+				)
+			}),
 			layout.Rigid(layout.Spacer{Height: t.JarakSM}.Layout),
-			layout.Rigid(Label(t, l.pratinjauCetak, t.UkuranKecil, t.WarnaTeks, false).Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return KotakBerbingkai(gtx, t.WarnaPanel, t.WarnaGarisInput, t.RadiusKartu, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Top: t.JarakMD, Bottom: t.JarakMD, Left: t.JarakMD, Right: t.JarakMD}.Layout(gtx,
+						Label(t, l.pratinjauCetak, t.UkuranKecil, t.WarnaTeks, false).Layout,
+					)
+				})
+			}),
 		)
 	})
 }
@@ -578,12 +669,29 @@ func (l *layarDetailOrder) layoutKolomKanan(gtx layout.Context) layout.Dimension
 			})
 		},
 		func(gtx layout.Context) layout.Dimensions {
+			nominalKetik := parseInt64Tenang(l.edBayarNominal.Text())
+			var kembalianLive int64
+			if l.metodeBayar == core.MetodeTunai && sisa > 0 && nominalKetik > sisa {
+				kembalianLive, _ = core.HitungKembalian(nominalKetik, sisa)
+			}
 			return Kartu(gtx, t, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(Label(t, "TERIMA DP / PELUNASAN", t.UkuranKecil, t.WarnaPrimer, true).Layout),
 					layout.Rigid(layout.Spacer{Height: t.JarakSM}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return InputBerlabel(gtx, t, "Nominal Diterima (Rp)", &l.edBayarNominal, "Contoh: 50000")
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if kembalianLive <= 0 {
+							return layout.Dimensions{}
+						}
+						return layout.Inset{Top: t.JarakXS}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return KotakBerbingkai(gtx, t.WarnaSuksesLatar, t.WarnaSuksesGaris, t.RadiusKartu, func(gtx layout.Context) layout.Dimensions {
+								return layout.Inset{Top: t.JarakXS, Bottom: t.JarakXS, Left: t.JarakSM, Right: t.JarakSM}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+									return barisNilai(gtx, t, "Kembalian Tunai", core.FormatRupiah(kembalianLive))
+								})
+							})
+						})
 					}),
 					layout.Rigid(layout.Spacer{Height: t.JarakSM}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -623,6 +731,9 @@ func (l *layarDetailOrder) layoutKolomKanan(gtx layout.Context) layout.Dimension
 				}
 				for _, p := range l.pembayaran {
 					ket := fmt.Sprintf("%s (%s)", p.Metode, p.Waktu.In(time.Local).Format("02/01 15:04"))
+					if p.Kembalian > 0 {
+						ket += fmt.Sprintf(" • Kembali %s", core.FormatRupiah(p.Kembalian))
+					}
 					if p.Dibatalkan {
 						ket += " [BATAL]"
 					}

@@ -24,11 +24,14 @@ func (db *DB) TambahPembayaran(p *core.Pembayaran) error {
 	if p.Waktu.IsZero() {
 		p.Waktu = time.Now().UTC()
 	}
+	if p.UangDiterima <= 0 {
+		p.UangDiterima = p.Jumlah
+	}
 
 	res, err := db.sql.Exec(
-		`INSERT INTO pembayaran (order_id, jumlah, metode, waktu, catatan, dibatalkan, alasan_batal)
-		 VALUES (?, ?, ?, ?, ?, 0, '')`,
-		p.OrderID, p.Jumlah, string(p.Metode), formatWaktuUTC(p.Waktu), strings.TrimSpace(p.Catatan),
+		`INSERT INTO pembayaran (order_id, jumlah, uang_diterima, kembalian, metode, waktu, catatan, dibatalkan, alasan_batal)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, 0, '')`,
+		p.OrderID, p.Jumlah, p.UangDiterima, p.Kembalian, string(p.Metode), formatWaktuUTC(p.Waktu), strings.TrimSpace(p.Catatan),
 	)
 	if err != nil {
 		return fmt.Errorf("simpan pembayaran order %d: %w", p.OrderID, err)
@@ -45,7 +48,7 @@ func (db *DB) TambahPembayaran(p *core.Pembayaran) error {
 // milik satu order.
 func (db *DB) DaftarPembayaran(orderID int64) ([]core.Pembayaran, error) {
 	rows, err := db.sql.Query(
-		`SELECT id, order_id, jumlah, metode, waktu, catatan, dibatalkan, alasan_batal
+		`SELECT id, order_id, jumlah, uang_diterima, kembalian, metode, waktu, catatan, dibatalkan, alasan_batal
 		 FROM pembayaran
 		 WHERE order_id = ?
 		 ORDER BY id ASC`,
@@ -91,7 +94,7 @@ func (db *DB) BatalkanPembayaran(id int64, alasan string) error {
 
 func daftarPembayaranTx(tx *sql.Tx, orderID int64) ([]core.Pembayaran, error) {
 	rows, err := tx.Query(
-		`SELECT id, order_id, jumlah, metode, waktu, catatan, dibatalkan, alasan_batal
+		`SELECT id, order_id, jumlah, uang_diterima, kembalian, metode, waktu, catatan, dibatalkan, alasan_batal
 		 FROM pembayaran
 		 WHERE order_id = ?
 		 ORDER BY id ASC`,
@@ -111,7 +114,7 @@ func bacaDaftarPembayaran(rows *sql.Rows) ([]core.Pembayaran, error) {
 		var metode, waktuStr string
 		var batal int
 		if err := rows.Scan(
-			&p.ID, &p.OrderID, &p.Jumlah, &metode, &waktuStr,
+			&p.ID, &p.OrderID, &p.Jumlah, &p.UangDiterima, &p.Kembalian, &metode, &waktuStr,
 			&p.Catatan, &batal, &p.AlasanBatal,
 		); err != nil {
 			return nil, fmt.Errorf("baca baris pembayaran: %w", err)

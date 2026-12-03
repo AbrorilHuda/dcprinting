@@ -120,15 +120,19 @@ type ItemOrder struct {
 
 // Pembayaran mencatat satu transaksi penerimaan uang (DP atau pelunasan) untuk order.
 // Pembayaran tidak dihapus permanen; pembatalan ditandai dengan Dibatalkan = true.
+// Untuk pembayaran Tunai yang melebihi tagihan, Jumlah mencatat nominal yang masuk
+// ke tagihan, sedangkan UangDiterima dan Kembalian menyimpan rincian uang kasir.
 type Pembayaran struct {
-	ID          int64
-	OrderID     int64
-	Jumlah      int64
-	Metode      MetodeBayar
-	Waktu       time.Time
-	Catatan     string
-	Dibatalkan  bool
-	AlasanBatal string
+	ID           int64
+	OrderID      int64
+	Jumlah       int64
+	UangDiterima int64
+	Kembalian    int64
+	Metode       MetodeBayar
+	Waktu        time.Time
+	Catatan      string
+	Dibatalkan   bool
+	AlasanBatal  string
 }
 
 // RiwayatStatus mencatat setiap perpindahan status order beserta waktu dan pelakunya.

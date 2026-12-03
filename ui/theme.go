@@ -29,18 +29,25 @@ type Tema struct {
 	// Warna utama & permukaan
 	WarnaPrimer        color.NRGBA
 	WarnaPrimerHover   color.NRGBA
+	WarnaPrimerTekan   color.NRGBA
 	WarnaPrimerTeks    color.NRGBA
 	WarnaCanvas        color.NRGBA
 	WarnaPanel         color.NRGBA
 	WarnaKartu         color.NRGBA
+	WarnaKartuHover    color.NRGBA
 	WarnaSidebarAktif  color.NRGBA
+	WarnaSidebarHover  color.NRGBA
 	WarnaGaris         color.NRGBA
 	WarnaGarisInput    color.NRGBA
 	WarnaTeks          color.NRGBA
 	WarnaTeksSekunder  color.NRGBA
 	WarnaTeksRedup     color.NRGBA
 	WarnaHijau         color.NRGBA
+	WarnaHijauHover    color.NRGBA
+	WarnaHijauTekan    color.NRGBA
 	WarnaBahaya        color.NRGBA
+	WarnaBahayaHover   color.NRGBA
+	WarnaBahayaTekan   color.NRGBA
 	WarnaBahayaLatar   color.NRGBA
 	WarnaBahayaGaris   color.NRGBA
 	WarnaInfoLatar     color.NRGBA
@@ -87,18 +94,25 @@ func BaruTema() *Tema {
 
 		WarnaPrimer:        warnaHex(0x1D4ED8),
 		WarnaPrimerHover:   warnaHex(0x1E40AF),
+		WarnaPrimerTekan:   warnaHex(0x1E3A8A),
 		WarnaPrimerTeks:    warnaHex(0xFFFFFF),
 		WarnaCanvas:        warnaHex(0xF8FAFC),
 		WarnaPanel:         warnaHex(0xF1F5F9),
 		WarnaKartu:         warnaHex(0xFFFFFF),
+		WarnaKartuHover:    warnaHex(0xF1F5F9),
 		WarnaSidebarAktif:  warnaHex(0xEFF6FF),
+		WarnaSidebarHover:  warnaHex(0xF8FAFC),
 		WarnaGaris:         warnaHex(0xE2E8F0),
 		WarnaGarisInput:    warnaHex(0xCBD5E1),
 		WarnaTeks:          warnaHex(0x0B1C30),
 		WarnaTeksSekunder:  warnaHex(0x434655),
 		WarnaTeksRedup:     warnaHex(0x64748B),
 		WarnaHijau:         warnaHex(0x059669),
+		WarnaHijauHover:    warnaHex(0x047857),
+		WarnaHijauTekan:    warnaHex(0x065F46),
 		WarnaBahaya:        warnaHex(0xDC2626),
+		WarnaBahayaHover:   warnaHex(0xB91C1C),
+		WarnaBahayaTekan:   warnaHex(0x991B1B),
 		WarnaBahayaLatar:   warnaHex(0xFEE2E2),
 		WarnaBahayaGaris:   warnaHex(0xFECACA),
 		WarnaInfoLatar:     warnaHex(0xDBEAFE),
