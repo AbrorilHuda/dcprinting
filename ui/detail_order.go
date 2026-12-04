@@ -201,6 +201,8 @@ func (l *layarDetailOrder) dataCetak(salinan bool) printing.DataCetak {
 		Pembayaran:  l.pembayaran,
 		Kasir:       "Kasir",
 		NomorWA:     l.pelanggan.NomorWA,
+		KodeMember:  l.pelanggan.KodeMember,
+		TipeMember:  l.pelanggan.TipeMember,
 		NamaACC:     namaACC,
 		WaktuACC:    waktuACC,
 		LebarKertas: lebar,
@@ -444,7 +446,14 @@ func (l *layarDetailOrder) layoutKartuInfoDanFolder(gtx layout.Context) layout.D
 			layout.Rigid(Label(t, "INFORMASI ORDER & FOLDER DESAIN", t.UkuranKecil, t.WarnaPrimer, true).Layout),
 			layout.Rigid(layout.Spacer{Height: t.JarakSM}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return barisNilai(gtx, t, "Pelanggan", l.order.NamaPelanggan+" ("+l.pelanggan.NomorWA+")")
+				infoPel := l.order.NamaPelanggan
+				if l.pelanggan.KodeMember != "" {
+					infoPel += fmt.Sprintf(" • ID Member %s (%s)", l.pelanggan.KodeMember, l.pelanggan.TipeMember)
+				}
+				if l.pelanggan.NomorWA != "" {
+					infoPel += " (" + l.pelanggan.NomorWA + ")"
+				}
+				return barisNilai(gtx, t, "Pelanggan", infoPel)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return barisNilai(gtx, t, "Deadline", deadlineStr)

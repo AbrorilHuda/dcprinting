@@ -113,3 +113,18 @@ func HitungTotalOrder(items []ItemOrder, diskonOrder int64, alasanDiskon string)
 	}
 	return totalKotor - diskonOrder, nil
 }
+
+// HitungDiskonPersen menghitung nominal diskon Rupiah dari persentase (0-100)
+// menggunakan aritmatika bilangan bulat murni tanpa floating point.
+func HitungDiskonPersen(subtotal int64, persen int) (int64, error) {
+	if subtotal < 0 {
+		return 0, fmt.Errorf("subtotal tidak boleh negatif: %d", subtotal)
+	}
+	if persen < 0 || persen > 100 {
+		return 0, fmt.Errorf("persentase diskon harus antara 0 sampai 100, dapat %d", persen)
+	}
+	if subtotal == 0 || persen == 0 {
+		return 0, nil
+	}
+	return (subtotal * int64(persen)) / 100, nil
+}

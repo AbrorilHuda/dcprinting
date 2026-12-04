@@ -173,3 +173,34 @@ func TestHitungTotalOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestHitungDiskonPersen(t *testing.T) {
+	kasus := []struct {
+		nama     string
+		subtotal int64
+		persen   int
+		ingin    int64
+		inginErr bool
+	}{
+		{"diskon 0%", 100000, 0, 0, false},
+		{"diskon 5% silver", 100000, 5, 5000, false},
+		{"diskon 10% gold", 125000, 10, 12500, false},
+		{"diskon 100% penuh", 50000, 100, 50000, false},
+		{"subtotal nol", 0, 10, 0, false},
+		{"persen negatif error", 100000, -5, 0, true},
+		{"persen lebih dari 100 error", 100000, 105, 0, true},
+		{"subtotal negatif error", -1000, 10, 0, true},
+	}
+
+	for _, k := range kasus {
+		t.Run(k.nama, func(t *testing.T) {
+			got, err := core.HitungDiskonPersen(k.subtotal, k.persen)
+			if (err != nil) != k.inginErr {
+				t.Fatalf("error = %v, inginErr = %v", err, k.inginErr)
+			}
+			if got != k.ingin {
+				t.Errorf("HitungDiskonPersen(%d, %d) = %d, ingin %d", k.subtotal, k.persen, got, k.ingin)
+			}
+		})
+	}
+}

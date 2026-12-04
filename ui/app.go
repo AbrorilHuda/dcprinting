@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"gioui.org/io/event"
@@ -24,6 +25,7 @@ const (
 	MenuDetailOrder
 	MenuPelanggan
 	MenuProduk
+	MenuLaporan
 	MenuPengaturan
 )
 
@@ -39,6 +41,7 @@ type App struct {
 	btnMenuOrderBaru  widget.Clickable
 	btnMenuPelanggan  widget.Clickable
 	btnMenuProduk     widget.Clickable
+	btnMenuLaporan    widget.Clickable
 	btnMenuPengaturan widget.Clickable
 
 	// Pesan status singkat di bagian atas layar
@@ -52,6 +55,7 @@ type App struct {
 	detail     *layarDetailOrder
 	pelanggan  *layarPelanggan
 	produk     *layarProduk
+	laporan    *layarLaporan
 	pengaturan *layarPengaturan
 }
 
@@ -67,6 +71,7 @@ func BaruApp(db *storage.DB) *App {
 	app.detail = baruLayarDetailOrder(app)
 	app.pelanggan = baruLayarPelanggan(app)
 	app.produk = baruLayarProduk(app)
+	app.laporan = baruLayarLaporan(app)
 	app.pengaturan = baruLayarPengaturan(app)
 
 	app.antrean.muatUlang()
@@ -100,9 +105,31 @@ func (a *App) bukaMenu(m MenuAktif) {
 		a.pelanggan.muatUlang()
 	case MenuProduk:
 		a.produk.muatUlang()
+	case MenuLaporan:
+		a.laporan.muatUlang()
 	case MenuPengaturan:
 		a.pengaturan.muat()
 	}
+}
+
+// bukaOrderBaruUntukPelanggan membuka layar Order Baru dengan pelanggan member/reguler sudah terpilih.
+func (a *App) bukaOrderBaruUntukPelanggan(pel core.Pelanggan) {
+	a.bukaMenu(MenuOrderBaru)
+	a.orderBaru.setBawaanForm()
+	a.orderBaru.pilihPelanggan(pel)
+}
+
+// diskonBawaanMember membaca persentase diskon bawaan dari Pengaturan.
+func (a *App) diskonBawaanMember(kunci string, bawaan int) int {
+	val, err := a.db.AmbilPengaturan(kunci)
+	if err != nil || strings.TrimSpace(val) == "" {
+		return bawaan
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(val))
+	if err != nil || n < 0 || n > 100 {
+		return bawaan
+	}
+	return n
 }
 
 // bukaDetailOrder membuka layar Detail Order untuk ID tertentu.
@@ -176,6 +203,9 @@ func (a *App) tanganiKlikSidebar(gtx layout.Context) {
 	if a.btnMenuProduk.Clicked(gtx) {
 		a.bukaMenu(MenuProduk)
 	}
+	if a.btnMenuLaporan.Clicked(gtx) {
+		a.bukaMenu(MenuLaporan)
+	}
 	if a.btnMenuPengaturan.Clicked(gtx) {
 		a.bukaMenu(MenuPengaturan)
 	}
@@ -218,6 +248,9 @@ func (a *App) layoutSidebar(gtx layout.Context) layout.Dimensions {
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return SidebarItem(gtx, a.tema, &a.btnMenuProduk, "Produk & Harga", a.menu == MenuProduk, 0)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return SidebarItem(gtx, a.tema, &a.btnMenuLaporan, "Laporan Pendapatan", a.menu == MenuLaporan, 0)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return SidebarItem(gtx, a.tema, &a.btnMenuPengaturan, "Pengaturan", a.menu == MenuPengaturan, 0)
@@ -265,6 +298,8 @@ func (a *App) layoutKonten(gtx layout.Context) layout.Dimensions {
 					return a.pelanggan.Layout(gtx)
 				case MenuProduk:
 					return a.produk.Layout(gtx)
+				case MenuLaporan:
+					return a.laporan.Layout(gtx)
 				case MenuPengaturan:
 					return a.pengaturan.Layout(gtx)
 				default:

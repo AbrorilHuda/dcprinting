@@ -23,6 +23,8 @@ type DataCetak struct {
 	Pembayaran  []core.Pembayaran
 	Kasir       string
 	NomorWA     string
+	KodeMember  string
+	TipeMember  core.TipeMember
 	NamaACC     string
 	WaktuACC    time.Time
 	LebarKertas int
@@ -78,6 +80,13 @@ func tulisMetaNota(doc *DokumenESCPOS, data DataCetak, lok *time.Location) {
 	}
 	if nama := strings.TrimSpace(data.Order.NamaPelanggan); nama != "" {
 		doc.TulisKiriKanan("PELANGGAN:", nama, true)
+	}
+	if kode := strings.TrimSpace(data.KodeMember); kode != "" {
+		infoMember := kode
+		if data.TipeMember != "" {
+			infoMember = fmt.Sprintf("%s (%s)", kode, data.TipeMember)
+		}
+		doc.TulisKiriKanan("ID MEMBER:", infoMember, true)
 	}
 	if wa := strings.TrimSpace(data.NomorWA); wa != "" {
 		doc.TulisKiriKanan("NO. WA:", wa, false)

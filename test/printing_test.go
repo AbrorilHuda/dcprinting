@@ -55,6 +55,8 @@ func contohDataCetak() printing.DataCetak {
 		},
 		Kasir:       "Rina",
 		NomorWA:     "0812-3456-7890",
+		KodeMember:  "48291736",
+		TipeMember:  core.MemberGold,
 		NamaACC:     "Budi Santoso",
 		WaktuACC:    time.Date(2026, 12, 3, 4, 20, 0, 0, time.UTC), // 11:20 WIB
 		LebarKertas: printing.LebarKertas58mm,
@@ -77,6 +79,8 @@ func TestBuatNota58mmDanSalinan(t *testing.T) {
 		"DC PRINTING",
 		"#ORD-0012",
 		"Budi Santoso",
+		"ID MEMBER:",
+		"48291736 (Gold)",
 		"Spanduk Flexi",
 		"200 x 100 cm",
 		"Rp115.000",

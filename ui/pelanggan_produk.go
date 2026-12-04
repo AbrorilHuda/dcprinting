@@ -1,143 +1,38 @@
 package ui
 
 import (
+	"strconv"
 	"strings"
 
 	"gioui.org/layout"
 	"gioui.org/widget"
-
-	"dcprinting/internal/core"
 )
 
 const maksGenerasiBackup = 14
 
-type layarPelanggan struct {
-	app         *App
-	edCari      widget.Editor
-	kataTerakir string
-	daftar      []core.Pelanggan
-	list        widget.List
-
-	edNama    widget.Editor
-	edWA      widget.Editor
-	edCatatan widget.Editor
-	btnSimpan widget.Clickable
-}
-
-func baruLayarPelanggan(app *App) *layarPelanggan {
-	l := &layarPelanggan{app: app}
-	l.list.Axis = layout.Vertical
-	for _, ed := range []*widget.Editor{&l.edCari, &l.edNama, &l.edWA, &l.edCatatan} {
-		ed.SingleLine = true
-	}
-	return l
-}
-
-func (l *layarPelanggan) muatUlang() {
-	l.kataTerakir = l.edCari.Text()
-	daftar, err := l.app.db.CariPelanggan(l.kataTerakir)
-	if err != nil {
-		l.app.setError("Gagal memuat pelanggan: " + err.Error())
-		return
-	}
-	l.daftar = daftar
-}
-
-func (l *layarPelanggan) Layout(gtx layout.Context) layout.Dimensions {
-	if l.edCari.Text() != l.kataTerakir {
-		l.muatUlang()
-	}
-	if l.btnSimpan.Clicked(gtx) {
-		p := &core.Pelanggan{
-			Nama:    l.edNama.Text(),
-			NomorWA: l.edWA.Text(),
-			Catatan: l.edCatatan.Text(),
-		}
-		if err := l.app.db.SimpanPelanggan(p); err != nil {
-			l.app.setError("Gagal menyimpan pelanggan: " + err.Error())
-		} else {
-			l.edNama.SetText("")
-			l.edWA.SetText("")
-			l.edCatatan.SetText("")
-			l.muatUlang()
-			l.app.setInfo("Pelanggan " + p.Nama + " berhasil disimpan")
-		}
-	}
-
-	t := l.app.tema
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Bottom: t.JarakMD}.Layout(gtx,
-				Label(t, "Data Pelanggan", t.UkuranJudulBesar, t.WarnaTeks, true).Layout,
-			)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Bottom: t.JarakMD}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return Kartu(gtx, t, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Alignment: layout.End}.Layout(gtx,
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							return InputBerlabel(gtx, t, "Nama Pelanggan", &l.edNama, "Nama lengkap / instansi")
-						}),
-						layout.Rigid(layout.Spacer{Width: t.JarakSM}.Layout),
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							return InputBerlabel(gtx, t, "Nomor WhatsApp", &l.edWA, "0812-xxxx-xxxx")
-						}),
-						layout.Rigid(layout.Spacer{Width: t.JarakSM}.Layout),
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							return InputBerlabel(gtx, t, "Catatan", &l.edCatatan, "Langganan / reseller")
-						}),
-						layout.Rigid(layout.Spacer{Width: t.JarakSM}.Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return Tombol(gtx, t, &l.btnSimpan, "+ Simpan", TombolPrimer)
-						}),
-					)
-				})
-			})
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Bottom: t.JarakSM}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return InputKotak(gtx, t, &l.edCari, "Cari pelanggan berdasarkan nama atau nomor WA...")
-			})
-		}),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return Kartu(gtx, t, func(gtx layout.Context) layout.Dimensions {
-				if len(l.daftar) == 0 {
-					return Label(t, "Belum ada data pelanggan.", t.UkuranBody, t.WarnaTeksRedup, false).Layout(gtx)
-				}
-				return l.list.Layout(gtx, len(l.daftar), func(gtx layout.Context, i int) layout.Dimensions {
-					p := l.daftar[i]
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return layout.Inset{Top: t.JarakSM, Bottom: t.JarakSM}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-								return barisNilai(gtx, t, p.Nama+" • "+p.Catatan, p.NomorWA)
-							})
-						}),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return GarisHorizontal(gtx, t) }),
-					)
-				})
-			})
-		}),
-	)
-}
-
 type layarPengaturan struct {
-	app           *App
-	edNamaToko    widget.Editor
-	edAlamatToko  widget.Editor
-	edTelpToko    widget.Editor
-	edFolderInduk widget.Editor
-	edNamaPrinter widget.Editor
-	edLebarNota   widget.Editor
-	edFolderBak   widget.Editor
-	btnSimpan     widget.Clickable
-	btnBackup     widget.Clickable
+	app            *App
+	scroll         widget.List
+	edNamaToko     widget.Editor
+	edAlamatToko   widget.Editor
+	edTelpToko     widget.Editor
+	edFolderInduk  widget.Editor
+	edNamaPrinter  widget.Editor
+	edLebarNota    widget.Editor
+	edFolderBak    widget.Editor
+	edDiskonSilver widget.Editor
+	edDiskonGold   widget.Editor
+	btnSimpan      widget.Clickable
+	btnBackup      widget.Clickable
 }
 
 func baruLayarPengaturan(app *App) *layarPengaturan {
 	l := &layarPengaturan{app: app}
+	l.scroll.Axis = layout.Vertical
 	for _, ed := range []*widget.Editor{
 		&l.edNamaToko, &l.edAlamatToko, &l.edTelpToko,
 		&l.edFolderInduk, &l.edNamaPrinter, &l.edLebarNota, &l.edFolderBak,
+		&l.edDiskonSilver, &l.edDiskonGold,
 	} {
 		ed.SingleLine = true
 	}
@@ -159,17 +54,28 @@ func (l *layarPengaturan) muat() {
 	l.edNamaPrinter.SetText(ambil("nama_printer", ""))
 	l.edLebarNota.SetText(ambil("lebar_nota", "58"))
 	l.edFolderBak.SetText(ambil("lokasi_backup", `D:\BackupDCPrinting`))
+	l.edDiskonSilver.SetText(ambil("diskon_member_silver", "5"))
+	l.edDiskonGold.SetText(ambil("diskon_member_gold", "10"))
 }
 
 func (l *layarPengaturan) simpan() {
+	discSilver, errS := strconv.Atoi(strings.TrimSpace(l.edDiskonSilver.Text()))
+	discGold, errG := strconv.Atoi(strings.TrimSpace(l.edDiskonGold.Text()))
+	if errS != nil || discSilver < 0 || discSilver > 100 || errG != nil || discGold < 0 || discGold > 100 {
+		l.app.setError("Diskon bawaan Silver dan Gold harus angka 0 sampai 100 (%)")
+		return
+	}
+
 	pasangan := map[string]string{
-		"nama_toko":     strings.TrimSpace(l.edNamaToko.Text()),
-		"alamat_toko":   strings.TrimSpace(l.edAlamatToko.Text()),
-		"telepon_toko":  strings.TrimSpace(l.edTelpToko.Text()),
-		"folder_induk":  strings.TrimSpace(l.edFolderInduk.Text()),
-		"nama_printer":  strings.TrimSpace(l.edNamaPrinter.Text()),
-		"lebar_nota":    strings.TrimSpace(l.edLebarNota.Text()),
-		"lokasi_backup": strings.TrimSpace(l.edFolderBak.Text()),
+		"nama_toko":            strings.TrimSpace(l.edNamaToko.Text()),
+		"alamat_toko":          strings.TrimSpace(l.edAlamatToko.Text()),
+		"telepon_toko":         strings.TrimSpace(l.edTelpToko.Text()),
+		"folder_induk":         strings.TrimSpace(l.edFolderInduk.Text()),
+		"nama_printer":         strings.TrimSpace(l.edNamaPrinter.Text()),
+		"lebar_nota":           strings.TrimSpace(l.edLebarNota.Text()),
+		"lokasi_backup":        strings.TrimSpace(l.edFolderBak.Text()),
+		"diskon_member_silver": strconv.Itoa(discSilver),
+		"diskon_member_gold":   strconv.Itoa(discGold),
 	}
 	for k, v := range pasangan {
 		if err := l.app.db.SimpanPengaturan(k, v); err != nil {
@@ -194,59 +100,70 @@ func (l *layarPengaturan) Layout(gtx layout.Context) layout.Dimensions {
 	}
 
 	t := l.app.tema
+	baris := []layout.Widget{
+		func(gtx layout.Context) layout.Dimensions {
+			return InputBerlabel(gtx, t, "Nama Outlet / Toko", &l.edNamaToko, "DCPRINTING")
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return InputBerlabel(gtx, t, "Alamat Outlet", &l.edAlamatToko, "Jl. ...")
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return InputBerlabel(gtx, t, "Nomor Telepon / WA Outlet", &l.edTelpToko, "0812-xxxx-xxxx")
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return InputBerlabel(gtx, t, "Folder Induk Desain (Lokal atau UNC)", &l.edFolderInduk, `\\PC-SERVER\Order`)
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
+				layout.Flexed(2, func(gtx layout.Context) layout.Dimensions {
+					return InputBerlabel(gtx, t, "Nama Printer Thermal / Share", &l.edNamaPrinter, `Contoh: POS-58 atau \\PC-KASIR\POS58`)
+				}),
+				layout.Rigid(layout.Spacer{Width: t.JarakMD}.Layout),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return InputBerlabel(gtx, t, "Lebar Kertas Nota (58 atau 80)", &l.edLebarNota, "58")
+				}),
+			)
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return InputBerlabel(gtx, t, "Diskon Bawaan Member Silver (%)", &l.edDiskonSilver, "5")
+				}),
+				layout.Rigid(layout.Spacer{Width: t.JarakMD}.Layout),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return InputBerlabel(gtx, t, "Diskon Bawaan Member Gold (%)", &l.edDiskonGold, "10")
+				}),
+			)
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return InputBerlabel(gtx, t, "Folder Lokasi Backup Database", &l.edFolderBak, `D:\BackupDCPrinting`)
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: t.JarakSM}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return Tombol(gtx, t, &l.btnSimpan, "Simpan Pengaturan", TombolPrimer)
+					}),
+					layout.Rigid(layout.Spacer{Width: t.JarakSM}.Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return Tombol(gtx, t, &l.btnBackup, "Backup Database Sekarang", TombolSekunder)
+					}),
+				)
+			})
+		},
+	}
+
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Bottom: t.JarakMD}.Layout(gtx,
 				Label(t, "Pengaturan Aplikasi", t.UkuranJudulBesar, t.WarnaTeks, true).Layout,
 			)
 		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return Kartu(gtx, t, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return InputBerlabel(gtx, t, "Nama Outlet / Toko", &l.edNamaToko, "DCPRINTING")
-					}),
-					layout.Rigid(layout.Spacer{Height: t.JarakSM}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return InputBerlabel(gtx, t, "Alamat Outlet", &l.edAlamatToko, "Jl. ...")
-					}),
-					layout.Rigid(layout.Spacer{Height: t.JarakSM}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return InputBerlabel(gtx, t, "Nomor Telepon / WA Outlet", &l.edTelpToko, "0812-xxxx-xxxx")
-					}),
-					layout.Rigid(layout.Spacer{Height: t.JarakSM}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return InputBerlabel(gtx, t, "Folder Induk Desain (Lokal atau UNC)", &l.edFolderInduk, `\\PC-SERVER\Order`)
-					}),
-					layout.Rigid(layout.Spacer{Height: t.JarakSM}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
-							layout.Flexed(2, func(gtx layout.Context) layout.Dimensions {
-								return InputBerlabel(gtx, t, "Nama Printer Thermal / Share", &l.edNamaPrinter, `Contoh: POS-58 atau \\PC-KASIR\POS58`)
-							}),
-							layout.Rigid(layout.Spacer{Width: t.JarakMD}.Layout),
-							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-								return InputBerlabel(gtx, t, "Lebar Kertas Nota (58 atau 80)", &l.edLebarNota, "58")
-							}),
-						)
-					}),
-					layout.Rigid(layout.Spacer{Height: t.JarakSM}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return InputBerlabel(gtx, t, "Folder Lokasi Backup Database", &l.edFolderBak, `D:\BackupDCPrinting`)
-					}),
-					layout.Rigid(layout.Spacer{Height: t.JarakLG}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return Tombol(gtx, t, &l.btnSimpan, "Simpan Pengaturan", TombolPrimer)
-							}),
-							layout.Rigid(layout.Spacer{Width: t.JarakSM}.Layout),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return Tombol(gtx, t, &l.btnBackup, "Backup Database Sekarang", TombolSekunder)
-							}),
-						)
-					}),
-				)
+				return l.scroll.Layout(gtx, len(baris), func(gtx layout.Context, i int) layout.Dimensions {
+					return layout.Inset{Bottom: t.JarakSM}.Layout(gtx, baris[i])
+				})
 			})
 		}),
 	)

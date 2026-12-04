@@ -34,14 +34,20 @@ type layarOrderBaru struct {
 	scrollKiri widget.List
 
 	// Data pelanggan & sumber
-	edNamaPelanggan widget.Editor
-	edNomorWA       widget.Editor
-	kataSaranLama   string
-	daftarSaran     []saranPelanggan
-	sumber          core.SumberOrder
-	btnSumberWA     widget.Clickable
-	btnSumberDatang widget.Clickable
-	btnSumberTelp   widget.Clickable
+	modeMember        bool
+	btnModeUmum       widget.Clickable
+	btnModeMember     widget.Clickable
+	edCariMember      widget.Editor
+	edNamaPelanggan   widget.Editor
+	edNomorWA         widget.Editor
+	pelangganTerpilih *core.Pelanggan
+	btnLepasMember    widget.Clickable
+	kataSaranLama     string
+	daftarSaran       []saranPelanggan
+	sumber            core.SumberOrder
+	btnSumberWA       widget.Clickable
+	btnSumberDatang   widget.Clickable
+	btnSumberTelp     widget.Clickable
 
 	// Pemilihan produk & kalkulator item
 	listProduk   widget.List
@@ -88,7 +94,7 @@ func baruLayarOrderBaru(app *App) *layarOrderBaru {
 	l.scrollKiri.Axis = layout.Vertical
 	l.listProduk.Axis = layout.Horizontal
 	for _, ed := range []*widget.Editor{
-		&l.edNamaPelanggan, &l.edNomorWA, &l.edDeskripsi,
+		&l.edCariMember, &l.edNamaPelanggan, &l.edNomorWA, &l.edDeskripsi,
 		&l.edPanjangCm, &l.edLebarCm, &l.edQty,
 		&l.edDeadlineTgl, &l.edDeadlineJam,
 		&l.edDiskon, &l.edAlasanDiskon, &l.edDP,
@@ -100,8 +106,13 @@ func baruLayarOrderBaru(app *App) *layarOrderBaru {
 }
 
 func (l *layarOrderBaru) setBawaanForm() {
+	l.modeMember = false
+	l.edCariMember.SetText("")
 	l.edNamaPelanggan.SetText("")
 	l.edNomorWA.SetText("")
+	l.pelangganTerpilih = nil
+	l.kataSaranLama = ""
+	l.daftarSaran = nil
 	l.edDeskripsi.SetText("")
 	l.edPanjangCm.SetText("100")
 	l.edLebarCm.SetText("100")
@@ -148,6 +159,60 @@ func (l *layarOrderBaru) produkAktif() *pilihanProduk {
 		return nil
 	}
 	return &l.daftarProduk[l.idxProduk]
+}
+
+func (l *layarOrderBaru) pilihPelanggan(pel core.Pelanggan) {
+	salin := pel
+	l.pelangganTerpilih = &salin
+	l.modeMember = pel.TipeMember != core.MemberReguler || pel.KodeMember != "" || pel.DiskonPersen > 0
+	l.edNamaPelanggan.SetText(pel.Nama)
+	l.edNomorWA.SetText(pel.NomorWA)
+	l.edCariMember.SetText("")
+	l.kataSaranLama = ""
+	l.daftarSaran = nil
+	l.terapkanDiskonMemberOtomatis()
+}
+
+func (l *layarOrderBaru) muatSaranMember(kata string) {
+	l.daftarSaran = nil
+	kata = strings.TrimSpace(kata)
+	if len(kata) < 2 {
+		return
+	}
+	hasil, err := l.app.db.CariPelanggan(kata)
+	if err != nil {
+		return
+	}
+	for _, pel := range hasil {
+		if pel.TipeMember == core.MemberReguler && pel.KodeMember == "" && pel.DiskonPersen == 0 {
+			continue
+		}
+		// Jika kasir mengetik ID Member 8 digit yang persis cocok, langsung pilih otomatis.
+		if pel.KodeMember != "" && pel.KodeMember == kata {
+			l.pilihPelanggan(pel)
+			return
+		}
+		l.daftarSaran = append(l.daftarSaran, saranPelanggan{pel: pel})
+		if len(l.daftarSaran) >= 4 {
+			break
+		}
+	}
+}
+
+func (l *layarOrderBaru) terapkanDiskonMemberOtomatis() {
+	if l.pelangganTerpilih == nil || l.pelangganTerpilih.DiskonPersen <= 0 {
+		return
+	}
+	var subtotal int64
+	for _, d := range l.items {
+		subtotal += d.item.Subtotal
+	}
+	diskon, err := core.HitungDiskonPersen(subtotal, l.pelangganTerpilih.DiskonPersen)
+	if err != nil {
+		return
+	}
+	l.edDiskon.SetText(strconv.FormatInt(diskon, 10))
+	l.edAlasanDiskon.SetText(fmt.Sprintf("Member %s (%d%%)", l.pelangganTerpilih.TipeMember, l.pelangganTerpilih.DiskonPersen))
 }
 
 func (l *layarOrderBaru) tambahItemDariForm() {
@@ -216,6 +281,7 @@ func (l *layarOrderBaru) tambahItemDariForm() {
 	})
 	l.edDeskripsi.SetText("")
 	l.edQty.SetText("1")
+	l.terapkanDiskonMemberOtomatis()
 	l.app.setInfo(fmt.Sprintf("Item %s (%s) ditambahkan", p.produk.Nama, core.FormatRupiah(subtotal)))
 }
 
@@ -249,15 +315,23 @@ func (l *layarOrderBaru) simpanOrder() {
 		}
 	}
 
-	// Jika nama pelanggan dikosongkan, gunakan bawaan "Pelanggan Umum".
+	// Validasi pelanggan sesuai mode Umum vs Member.
 	var pelangganID int64
 	namaTampil := nama
-	if namaTampil == "" {
+	if l.modeMember {
+		if l.pelangganTerpilih == nil {
+			l.app.setError("Pilih pelanggan Member terlebih dahulu lewat ID Member / Nama (atau pindah ke Pelanggan Umum)")
+			return
+		}
+		pelangganID = l.pelangganTerpilih.ID
+		namaTampil = l.pelangganTerpilih.Nama
+	} else if namaTampil == "" {
 		namaTampil = "Pelanggan Umum"
 	} else {
 		pel := &core.Pelanggan{
-			Nama:    namaTampil,
-			NomorWA: strings.TrimSpace(l.edNomorWA.Text()),
+			Nama:       namaTampil,
+			NomorWA:    strings.TrimSpace(l.edNomorWA.Text()),
+			TipeMember: core.MemberReguler,
 		}
 		if err := l.app.db.SimpanPelanggan(pel); err != nil {
 			l.app.setError("Gagal menyimpan pelanggan: " + err.Error())
@@ -357,6 +431,18 @@ func (l *layarOrderBaru) simpanOrder() {
 }
 
 func (l *layarOrderBaru) tanganiKlik(gtx layout.Context) {
+	if l.btnModeUmum.Clicked(gtx) {
+		l.modeMember = false
+		l.pelangganTerpilih = nil
+		l.daftarSaran = nil
+		l.edDiskon.SetText("0")
+		l.edAlasanDiskon.SetText("")
+	}
+	if l.btnModeMember.Clicked(gtx) {
+		l.modeMember = true
+		l.daftarSaran = nil
+		l.kataSaranLama = strings.TrimSpace(l.edCariMember.Text())
+	}
 	if l.btnSumberWA.Clicked(gtx) {
 		l.sumber = core.SumberWA
 	}
@@ -366,33 +452,26 @@ func (l *layarOrderBaru) tanganiKlik(gtx layout.Context) {
 	if l.btnSumberTelp.Clicked(gtx) {
 		l.sumber = core.SumberTelepon
 	}
-	namaKetik := strings.TrimSpace(l.edNamaPelanggan.Text())
-	if namaKetik != l.kataSaranLama {
-		l.kataSaranLama = namaKetik
-		l.daftarSaran = nil
-		if len(namaKetik) >= 2 {
-			if hasil, err := l.app.db.CariPelanggan(namaKetik); err == nil {
-				maks := len(hasil)
-				if maks > 4 {
-					maks = 4
-				}
-				for _, pel := range hasil[:maks] {
-					if strings.EqualFold(pel.Nama, namaKetik) {
-						continue
-					}
-					l.daftarSaran = append(l.daftarSaran, saranPelanggan{pel: pel})
-				}
-			}
+	if l.modeMember {
+		kata := strings.TrimSpace(l.edCariMember.Text())
+		if kata != l.kataSaranLama {
+			l.kataSaranLama = kata
+			l.muatSaranMember(kata)
 		}
 	}
 	for i := range l.daftarSaran {
 		if l.daftarSaran[i].klik.Clicked(gtx) {
-			l.edNamaPelanggan.SetText(l.daftarSaran[i].pel.Nama)
-			l.edNomorWA.SetText(l.daftarSaran[i].pel.NomorWA)
-			l.kataSaranLama = l.daftarSaran[i].pel.Nama
-			l.daftarSaran = nil
+			l.pilihPelanggan(l.daftarSaran[i].pel)
 			break
 		}
+	}
+	if l.btnLepasMember.Clicked(gtx) {
+		l.pelangganTerpilih = nil
+		l.edDiskon.SetText("0")
+		l.edAlasanDiskon.SetText("")
+		l.edCariMember.SetText("")
+		l.kataSaranLama = ""
+		l.daftarSaran = nil
 	}
 	for i := range l.daftarProduk {
 		if l.daftarProduk[i].klik.Clicked(gtx) {
@@ -405,6 +484,7 @@ func (l *layarOrderBaru) tanganiKlik(gtx layout.Context) {
 	for i := len(l.items) - 1; i >= 0; i-- {
 		if l.items[i].btnHapus.Clicked(gtx) {
 			l.items = append(l.items[:i], l.items[i+1:]...)
+			l.terapkanDiskonMemberOtomatis()
 		}
 	}
 	if l.btnModeAntrean.Clicked(gtx) {
@@ -493,43 +573,90 @@ func (l *layarOrderBaru) layoutKolomKiri(gtx layout.Context) layout.Dimensions {
 func (l *layarOrderBaru) layoutKartuPelanggan(gtx layout.Context) layout.Dimensions {
 	t := l.app.tema
 	return Kartu(gtx, t, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(Label(t, "DATA PELANGGAN & SUMBER PESANAN", t.UkuranKecil, t.WarnaPrimer, true).Layout),
-			layout.Rigid(layout.Spacer{Height: t.JarakMD}.Layout),
+		anak := []layout.FlexChild{
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return InputBerlabel(gtx, t, "Nama Pelanggan / Instansi (opsional)", &l.edNamaPelanggan, "Kosongkan untuk Pelanggan Umum")
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(Label(t, "DATA PELANGGAN & SUMBER PESANAN", t.UkuranKecil, t.WarnaPrimer, true).Layout),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{} }),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return Tombol(gtx, t, &l.btnModeUmum, "Pelanggan Umum", pilihVarian(!l.modeMember))
 					}),
-					layout.Rigid(layout.Spacer{Width: t.JarakMD}.Layout),
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return InputBerlabel(gtx, t, "Nomor WhatsApp", &l.edNomorWA, "Contoh: 0812-3456-7890")
+					layout.Rigid(layout.Spacer{Width: t.JarakXS}.Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return Tombol(gtx, t, &l.btnModeMember, "Pelanggan Member", pilihVarian(l.modeMember))
 					}),
 				)
 			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if len(l.daftarSaran) == 0 {
-					return layout.Dimensions{}
+			layout.Rigid(layout.Spacer{Height: t.JarakMD}.Layout),
+		}
+
+		if l.modeMember {
+			if l.pelangganTerpilih != nil {
+				pel := l.pelangganTerpilih
+				info := fmt.Sprintf("Member Terpilih: %s • %s (%d%%)", pel.Nama, pel.TipeMember, pel.DiskonPersen)
+				if pel.Instansi != "" {
+					info = fmt.Sprintf("Member Terpilih: %s (%s) • %s (%d%%)", pel.Nama, pel.Instansi, pel.TipeMember, pel.DiskonPersen)
 				}
-				var tombolSaran []layout.FlexChild
-				tombolSaran = append(tombolSaran, layout.Rigid(Label(t, "Pilih pelanggan:", t.UkuranKecil, t.WarnaTeksRedup, false).Layout))
-				for i := range l.daftarSaran {
-					idx := i
-					teks := l.daftarSaran[idx].pel.Nama
-					if l.daftarSaran[idx].pel.NomorWA != "" {
-						teks += " (" + l.daftarSaran[idx].pel.NomorWA + ")"
-					}
-					tombolSaran = append(tombolSaran,
-						layout.Rigid(layout.Spacer{Width: t.JarakXS}.Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return Tombol(gtx, t, &l.daftarSaran[idx].klik, teks, TombolSekunder)
-						}),
-					)
-				}
-				return layout.Inset{Top: t.JarakXS}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx, tombolSaran...)
-				})
-			}),
+				anak = append(anak, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return KotakBerbingkai(gtx, t.WarnaSuksesLatar, t.WarnaSuksesGaris, t.RadiusKartu, func(gtx layout.Context) layout.Dimensions {
+						return layout.Inset{Top: t.JarakSM, Bottom: t.JarakSM, Left: t.JarakMD, Right: t.JarakMD}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+								layout.Flexed(1, Label(t, info, t.UkuranBody, t.WarnaHijau, true).Layout),
+								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+									return Tombol(gtx, t, &l.btnLepasMember, "Ganti Member", TombolSekunder)
+								}),
+							)
+						})
+					})
+				}))
+			} else {
+				anak = append(anak,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return InputBerlabel(gtx, t, "Cari Member (ketik ID Member 8 digit / Nama / WA)", &l.edCariMember, "Ketik minimal 2 karakter atau 8 digit ID Member...")
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						kata := strings.TrimSpace(l.edCariMember.Text())
+						if len(kata) < 2 {
+							return layout.Dimensions{}
+						}
+						if len(l.daftarSaran) == 0 {
+							return layout.Inset{Top: t.JarakXS}.Layout(gtx,
+								Label(t, "Member tidak ditemukan.", t.UkuranKecil, t.WarnaTeksRedup, false).Layout,
+							)
+						}
+						var baris []layout.FlexChild
+						for i := range l.daftarSaran {
+							idx := i
+							pel := l.daftarSaran[idx].pel
+							teks := fmt.Sprintf("%s • %s (%d%%)", pel.Nama, pel.TipeMember, pel.DiskonPersen)
+							if pel.Instansi != "" {
+								teks = fmt.Sprintf("%s (%s) • %s (%d%%)", pel.Nama, pel.Instansi, pel.TipeMember, pel.DiskonPersen)
+							}
+							baris = append(baris, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return layout.Inset{Top: t.JarakXS}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+									return Tombol(gtx, t, &l.daftarSaran[idx].klik, teks, TombolSekunder)
+								})
+							}))
+						}
+						return layout.Flex{Axis: layout.Vertical}.Layout(gtx, baris...)
+					}),
+				)
+			}
+		} else {
+			anak = append(anak, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return InputBerlabel(gtx, t, "Nama Pelanggan (opsional)", &l.edNamaPelanggan, "Kosongkan untuk Pelanggan Umum")
+					}),
+					layout.Rigid(layout.Spacer{Width: t.JarakMD}.Layout),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return InputBerlabel(gtx, t, "Nomor WhatsApp (opsional)", &l.edNomorWA, "Contoh: 0812-3456-7890")
+					}),
+				)
+			}))
+		}
+
+		anak = append(anak,
 			layout.Rigid(layout.Spacer{Height: t.JarakMD}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -549,6 +676,8 @@ func (l *layarOrderBaru) layoutKartuPelanggan(gtx layout.Context) layout.Dimensi
 				)
 			}),
 		)
+
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, anak...)
 	})
 }
 

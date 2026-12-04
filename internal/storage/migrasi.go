@@ -125,6 +125,21 @@ ALTER TABLE pembayaran ADD COLUMN uang_diterima INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE pembayaran ADD COLUMN kembalian INTEGER NOT NULL DEFAULT 0;
 `,
 	},
+	{
+		versi: 3,
+		sql: `
+ALTER TABLE pelanggan ADD COLUMN instansi TEXT NOT NULL DEFAULT '';
+ALTER TABLE pelanggan ADD COLUMN tipe_member TEXT NOT NULL DEFAULT 'Reguler';
+ALTER TABLE pelanggan ADD COLUMN diskon_persen INTEGER NOT NULL DEFAULT 0;
+`,
+	},
+	{
+		versi: 4,
+		sql: `
+ALTER TABLE pelanggan ADD COLUMN kode_member TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pelanggan_kode_member ON pelanggan(kode_member) WHERE kode_member != '';
+`,
+	},
 }
 
 func (db *DB) jalankanMigrasi() error {

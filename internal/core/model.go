@@ -4,7 +4,9 @@
 package core
 
 import (
+	"crypto/rand"
 	"fmt"
+	"math/big"
 	"time"
 )
 
@@ -48,12 +50,26 @@ const (
 	MetodeTransfer MetodeBayar = "Transfer"
 )
 
-// Pelanggan menyimpan data dasar pelanggan percetakan.
+// TipeMember menandakan golongan keanggotaan pelanggan untuk penentuan diskon.
+type TipeMember string
+
+const (
+	MemberReguler  TipeMember = "Reguler"
+	MemberSilver   TipeMember = "Silver"
+	MemberGold     TipeMember = "Gold"
+	MemberInstansi TipeMember = "Instansi"
+)
+
+// Pelanggan menyimpan data dasar pelanggan percetakan beserta info keanggotaan.
 type Pelanggan struct {
-	ID      int64
-	Nama    string
-	NomorWA string
-	Catatan string
+	ID           int64
+	KodeMember   string
+	Nama         string
+	Instansi     string
+	NomorWA      string
+	TipeMember   TipeMember
+	DiskonPersen int
+	Catatan      string
 }
 
 // Produk merepresentasikan jenis produk atau jasa yang dijual.
@@ -154,4 +170,13 @@ func FormatNomorOrder(urut int) (string, error) {
 		return "", fmt.Errorf("nomor urut order harus lebih dari 0, dapat %d", urut)
 	}
 	return fmt.Sprintf("ORD-%04d", urut), nil
+}
+
+// BuatIDMemberAcak menghasilkan ID Member berupa 8 digit angka acak (10000000-99999999).
+func BuatIDMemberAcak() (string, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(90_000_000))
+	if err != nil {
+		return "", fmt.Errorf("buat ID member acak: %w", err)
+	}
+	return fmt.Sprintf("%08d", n.Int64()+10_000_000), nil
 }
